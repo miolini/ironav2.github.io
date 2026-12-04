@@ -16,6 +16,7 @@ const btnNext = document.getElementById('btn-next');
 const btnRestart = document.getElementById('btn-restart');
 const toggleCdef = document.getElementById('toggle-cdef');
 const selectSpeed = document.getElementById('select-speed');
+const clipButtons = [...document.querySelectorAll('.clip-btn')];
 
 const mApi = document.getElementById('m-api');
 const mRes = document.getElementById('m-res');
@@ -113,17 +114,33 @@ function setPlaying(nextPlaying) {
   }
 }
 
-async function init() {
-  try {
-    mApi.textContent =
-      typeof globalThis.VideoFrame === 'function' ? 'W3C VideoFrame' : 'Canvas ImageData';
+const streamCache = new Map();
+let activeLoadToken = 0;
 
-    const resp = await fetch('./demo.iv2', { signal: AbortSignal.timeout(30_000) });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} fetching demo.iv2`);
+async function loadStream(url, label) {
+  const token = ++activeLoadToken;
+  setPlaying(false);
+  statusOverlay.textContent = `Loading ${label}…`;
+  statusOverlay.classList.remove('hidden');
+
+  for (const el of [scrubber, btnPlay, btnPrev, btnNext, btnRestart]) {
+    el.disabled = true;
+  }
+
+  try {
+    let parsed = streamCache.get(url);
+    if (!parsed) {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(45_000) });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} fetching ${url}`);
+      }
+      const buf = await resp.arrayBuffer();
+      parsed = parseIv2Container(buf);
+      streamCache.set(url, parsed);
     }
-    const buf = await resp.arrayBuffer();
-    container = parseIv2Container(buf);
+
+    if (token !== activeLoadToken) return;
+    container = parsed;
 
     canvas.width = container.width;
     canvas.height = container.height;
@@ -135,13 +152,15 @@ async function init() {
     const rawBytes = container.frameCount * container.width * container.height * 1.5;
     mRatio.textContent = `${(rawBytes / container.totalBytes).toFixed(2)}×`;
 
-    decoder = new IronAV2VideoDecoder({
-      output: renderVideoFrame,
-      error: (err) => {
-        statusOverlay.textContent = `Decoder error: ${err.message}`;
-        statusOverlay.classList.remove('hidden');
-      },
-    });
+    if (!decoder) {
+      decoder = new IronAV2VideoDecoder({
+        output: renderVideoFrame,
+        error: (err) => {
+          statusOverlay.textContent = `Decoder error: ${err.message}`;
+          statusOverlay.classList.remove('hidden');
+        },
+      });
+    }
 
     await decoder.configure({
       codec: 'av02.0.04M.08',
@@ -151,6 +170,8 @@ async function init() {
       applyCdefLr: toggleCdef.checked,
     });
 
+    if (token !== activeLoadToken) return;
+
     statusOverlay.classList.add('hidden');
     for (const el of [scrubber, btnPlay, btnPrev, btnNext, btnRestart]) {
       el.disabled = false;
@@ -159,7 +180,30 @@ async function init() {
     decodeAndPresent(0);
     setPlaying(true);
   } catch (err) {
-    statusOverlay.textContent = `Initialization failed: ${err.message}`;
+    if (token !== activeLoadToken) return;
+    statusOverlay.textContent = `Failed to load ${label}: ${err.message}`;
+    statusOverlay.classList.remove('hidden');
+  }
+}
+
+async function init() {
+  mApi.textContent =
+    typeof globalThis.VideoFrame === 'function' ? 'W3C VideoFrame' : 'Canvas ImageData';
+
+  for (const btn of clipButtons) {
+    btn.addEventListener('click', () => {
+      for (const other of clipButtons) {
+        const isCurrent = other === btn;
+        other.classList.toggle('active', isCurrent);
+        other.setAttribute('aria-selected', String(isCurrent));
+      }
+      loadStream(btn.dataset.src, btn.dataset.label);
+    });
+  }
+
+  const first = clipButtons[0];
+  if (first) {
+    await loadStream(first.dataset.src, first.dataset.label);
   }
 }
 

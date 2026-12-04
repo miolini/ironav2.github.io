@@ -26,8 +26,20 @@
 
   <main class="layout">
     <section class="player-card" aria-label="IronAV2 WebCodecs Video Player">
+      <div class="playlist-bar" role="tablist" aria-label="Select IronAV2 demo video">
+        <button class="clip-btn active" type="button" role="tab" aria-selected="true" data-src="./streams/market.iv2" data-label="Market (640×360 • 16:9)">
+          Market <span class="clip-meta">640×360 • 60fps</span>
+        </button>
+        <button class="clip-btn" type="button" role="tab" aria-selected="false" data-src="./streams/dog.iv2" data-label="Dog (360×640 • 9:16)">
+          Dog <span class="clip-meta">360×640 • 60fps</span>
+        </button>
+        <button class="clip-btn" type="button" role="tab" aria-selected="false" data-src="./streams/water.iv2" data-label="Water (360×640 • 9:16)">
+          Water <span class="clip-meta">360×640 • 60fps</span>
+        </button>
+      </div>
+
       <div class="stage">
-        <canvas id="video-canvas" width="360" height="640"></canvas>
+        <canvas id="video-canvas" width="640" height="360"></canvas>
         <div id="status-overlay" class="status-overlay" role="status" aria-live="polite">
           Loading IronAV2 WebAssembly decoder &amp; 60 fps AV2 bitstream…
         </div>
@@ -40,13 +52,13 @@
             id="scrubber"
             type="range"
             min="0"
-            max="335"
+            max="239"
             value="0"
             step="1"
             aria-label="Seek frame"
             disabled
           >
-          <span id="time-total" class="mono">00:05.6</span>
+          <span id="time-total" class="mono">00:04.0</span>
         </div>
 
         <div class="button-row">
@@ -118,8 +130,9 @@
       </div>
 
       <div class="video-credit">
-        <strong>Source Video:</strong> Real camera footage (<code>dog.mp4</code>, 360×640 @ 60 fps, 336 frames),
-        transcoded frame-by-frame with <code>ironav2</code> pure LLVM IR + MLIR AV2 MSAC + Level-Map TXB encoder.
+        <strong>Source Videos:</strong> Real camera footage (<code>market.mp4</code>, <code>dog.mp4</code>,
+        <code>water.mp4</code>) transcoded at 60 fps with <code>ironav2</code> pure LLVM IR + MLIR AV2 MSAC +
+        Level-Map TXB encoder.
       </div>
     </aside>
   </main>

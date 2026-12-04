@@ -141,6 +141,49 @@
     overflow: hidden;
   }
 
+  .playlist-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: #0e1421;
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .clip-btn {
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+    padding-inline: 0.85rem;
+    padding-block: 0.4rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .clip-btn:hover:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--accent);
+  }
+
+  .clip-btn.active {
+    color: #06131f;
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .clip-meta {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    opacity: 0.8;
+  }
+
   .stage {
     position: relative;
     background: #05070c;
