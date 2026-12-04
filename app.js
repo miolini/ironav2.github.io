@@ -1,32 +1,21 @@
 import {
   IronAV2VideoDecoder,
   parseIv2Container,
-  inspectIronAv2Frame,
 } from './ironav2-webcodec.js';
 
+const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
 const ctx = canvas.getContext('2d');
 const statusOverlay = document.getElementById('status-overlay');
 const scrubber = document.getElementById('scrubber');
-const timeCurrent = document.getElementById('time-current');
-const timeTotal = document.getElementById('time-total');
+const timeDisplay = document.getElementById('time-display');
+const statPill = document.getElementById('stat-pill');
 const btnPlay = document.getElementById('btn-play');
-const btnPrev = document.getElementById('btn-prev');
-const btnNext = document.getElementById('btn-next');
-const btnRestart = document.getElementById('btn-restart');
+const btnFullscreen = document.getElementById('btn-fullscreen');
 const toggleCdef = document.getElementById('toggle-cdef');
-const selectSpeed = document.getElementById('select-speed');
-const clipButtons = [...document.querySelectorAll('.clip-btn')];
+const cards = [...document.querySelectorAll('.card')];
 
-const mApi = document.getElementById('m-api');
-const mRes = document.getElementById('m-res');
-const mFrame = document.getElementById('m-frame');
-const mMs = document.getElementById('m-ms');
-const mFps = document.getElementById('m-fps');
-const mSize = document.getElementById('m-size');
-const mRatio = document.getElementById('m-ratio');
-const obuDetails = document.getElementById('obu-details');
-
+const streamCache = new Map();
 let container = null;
 let decoder = null;
 let currentFrameIdx = 0;
@@ -34,7 +23,8 @@ let isPlaying = false;
 let rafId = 0;
 let playAnchorMs = 0;
 let playAnchorFrame = 0;
-let playbackSpeed = 1.0;
+let activeLoadToken = 0;
+let idleTimer = 0;
 
 function formatTime(frameIdx, fps) {
   const sec = frameIdx / Math.max(1, fps);
@@ -73,28 +63,16 @@ function decodeAndPresent(idx) {
   decoder.decode(chunk);
 
   scrubber.value = String(clamped);
-  timeCurrent.textContent = formatTime(clamped, container.fps);
-  mFrame.textContent = `${clamped + 1} / ${container.frameCount}`;
-
+  timeDisplay.textContent = `${formatTime(clamped, container.fps)} / ${formatTime(container.frameCount, container.fps)}`;
   const ms = decoder.lastDecodeMs;
-  mMs.textContent = `${ms.toFixed(2)} ms`;
-  mFps.textContent = `${(1000 / Math.max(0.01, ms)).toFixed(1)} fps`;
-
-  const info = inspectIronAv2Frame(frameBytes);
-  obuDetails.textContent = [
-    `Frame #${clamped + 1} (KEY_FRAME • MSAC + Level-Map TXB)`,
-    `  Y plane OBU : ${info.yBytes.toLocaleString()} B  (${container.width}x${container.height})`,
-    `  U plane OBU : ${info.uBytes.toLocaleString()} B  (${container.width >> 1}x${container.height >> 1})`,
-    `  V plane OBU : ${info.vBytes.toLocaleString()} B  (${container.width >> 1}x${container.height >> 1})`,
-    `  Total frame : ${info.totalBytes.toLocaleString()} B  |  First OBU type: ${info.firstObuType} (TD)`,
-  ].join('\n');
+  statPill.textContent = `${container.width}×${container.height} • ${container.fps}fps • ${ms.toFixed(1)} ms`;
 }
 
 function tick(now) {
   if (!isPlaying || !container) return;
   const elapsedSec = (now - playAnchorMs) / 1000;
   const targetFrame =
-    (playAnchorFrame + Math.floor(elapsedSec * container.fps * playbackSpeed)) %
+    (playAnchorFrame + Math.floor(elapsedSec * container.fps)) %
     container.frameCount;
   if (targetFrame !== currentFrameIdx) {
     decodeAndPresent(targetFrame);
@@ -104,28 +82,51 @@ function tick(now) {
 
 function setPlaying(nextPlaying) {
   isPlaying = nextPlaying;
-  btnPlay.textContent = isPlaying ? 'Pause' : 'Play';
+  btnPlay.textContent = isPlaying ? '❚❚' : '▶';
   if (isPlaying) {
     playAnchorMs = performance.now();
     playAnchorFrame = currentFrameIdx;
     rafId = requestAnimationFrame(tick);
+    bumpIdle();
   } else {
     cancelAnimationFrame(rafId);
+    theater.classList.remove('idle');
+    clearTimeout(idleTimer);
   }
 }
 
-const streamCache = new Map();
-let activeLoadToken = 0;
+function bumpIdle() {
+  theater.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (isPlaying) {
+    idleTimer = setTimeout(() => theater.classList.add('idle'), 2200);
+  }
+}
 
-async function loadStream(url, label) {
+async function toggleFullscreen() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl) {
+    if (document.exitFullscreen) await document.exitFullscreen();
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } else {
+    if (theater.requestFullscreen) await theater.requestFullscreen();
+    else if (theater.webkitRequestFullscreen) theater.webkitRequestFullscreen();
+  }
+}
+
+function syncFullscreenIcon() {
+  const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  btnFullscreen.textContent = isFs ? '✕' : '⛶';
+  btnFullscreen.title = isFs ? 'Exit Fullscreen (Esc)' : 'Fullscreen (F)';
+}
+
+async function loadStream(url, title) {
   const token = ++activeLoadToken;
   setPlaying(false);
-  statusOverlay.textContent = `Loading ${label}…`;
+  statusOverlay.textContent = `Loading ${title}…`;
   statusOverlay.classList.remove('hidden');
-
-  for (const el of [scrubber, btnPlay, btnPrev, btnNext, btnRestart]) {
-    el.disabled = true;
-  }
+  scrubber.disabled = true;
+  btnPlay.disabled = true;
 
   try {
     let parsed = streamCache.get(url);
@@ -145,12 +146,6 @@ async function loadStream(url, label) {
     canvas.width = container.width;
     canvas.height = container.height;
     scrubber.max = String(container.frameCount - 1);
-    timeTotal.textContent = formatTime(container.frameCount, container.fps);
-    mRes.textContent = `${container.width} × ${container.height} @ ${container.fps} fps`;
-    mSize.textContent = `${(container.totalBytes / (1024 * 1024)).toFixed(2)} MB`;
-
-    const rawBytes = container.frameCount * container.width * container.height * 1.5;
-    mRatio.textContent = `${(rawBytes / container.totalBytes).toFixed(2)}×`;
 
     if (!decoder) {
       decoder = new IronAV2VideoDecoder({
@@ -173,69 +168,69 @@ async function loadStream(url, label) {
     if (token !== activeLoadToken) return;
 
     statusOverlay.classList.add('hidden');
-    for (const el of [scrubber, btnPlay, btnPrev, btnNext, btnRestart]) {
-      el.disabled = false;
-    }
+    scrubber.disabled = false;
+    btnPlay.disabled = false;
 
     decodeAndPresent(0);
     setPlaying(true);
   } catch (err) {
     if (token !== activeLoadToken) return;
-    statusOverlay.textContent = `Failed to load ${label}: ${err.message}`;
+    statusOverlay.textContent = `Failed to load ${title}: ${err.message}`;
     statusOverlay.classList.remove('hidden');
   }
 }
 
-async function init() {
-  mApi.textContent =
-    typeof globalThis.VideoFrame === 'function' ? 'W3C VideoFrame' : 'Canvas ImageData';
-
-  for (const btn of clipButtons) {
-    btn.addEventListener('click', () => {
-      for (const other of clipButtons) {
-        const isCurrent = other === btn;
-        other.classList.toggle('active', isCurrent);
-        other.setAttribute('aria-selected', String(isCurrent));
-      }
-      loadStream(btn.dataset.src, btn.dataset.label);
-    });
-  }
-
-  const first = clipButtons[0];
-  if (first) {
-    await loadStream(first.dataset.src, first.dataset.label);
-  }
-}
-
+// Controls & interactions
 btnPlay.addEventListener('click', () => setPlaying(!isPlaying));
-btnPrev.addEventListener('click', () => {
-  setPlaying(false);
-  decodeAndPresent(currentFrameIdx - 1);
-});
-btnNext.addEventListener('click', () => {
-  setPlaying(false);
-  decodeAndPresent(currentFrameIdx + 1);
-});
-btnRestart.addEventListener('click', () => {
-  decodeAndPresent(0);
-  if (!isPlaying) setPlaying(true);
-});
+canvas.addEventListener('click', () => setPlaying(!isPlaying));
+canvas.addEventListener('dblclick', () => toggleFullscreen());
+btnFullscreen.addEventListener('click', () => toggleFullscreen());
+document.addEventListener('fullscreenchange', syncFullscreenIcon);
+document.addEventListener('webkitfullscreenchange', syncFullscreenIcon);
+theater.addEventListener('pointermove', bumpIdle);
+
 scrubber.addEventListener('input', () => {
   setPlaying(false);
   decodeAndPresent(Number(scrubber.value));
 });
+
 toggleCdef.addEventListener('change', () => {
   if (decoder) {
     decoder.applyCdefLr = toggleCdef.checked;
     if (!isPlaying) decodeAndPresent(currentFrameIdx);
   }
 });
-selectSpeed.addEventListener('change', () => {
-  playbackSpeed = Number(selectSpeed.value);
-  if (isPlaying) {
-    playAnchorMs = performance.now();
-    playAnchorFrame = currentFrameIdx;
+
+document.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    setPlaying(!isPlaying);
+  } else if (e.key === 'f' || e.key === 'F') {
+    e.preventDefault();
+    toggleFullscreen();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    setPlaying(false);
+    decodeAndPresent(currentFrameIdx - 1);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    setPlaying(false);
+    decodeAndPresent(currentFrameIdx + 1);
   }
 });
 
-init();
+for (const card of cards) {
+  card.addEventListener('click', () => {
+    for (const other of cards) {
+      const isCurrent = other === card;
+      other.classList.toggle('active', isCurrent);
+      other.setAttribute('aria-selected', String(isCurrent));
+    }
+    loadStream(card.dataset.src, card.dataset.title);
+  });
+}
+
+if (cards[0]) {
+  loadStream(cards[0].dataset.src, cards[0].dataset.title);
+}
