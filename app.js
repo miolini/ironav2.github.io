@@ -1,8 +1,8 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=10';
-import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=10';
+} from './ironav2-webcodec.js?v=11';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=11';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -85,7 +85,10 @@ function enqueueFrame(idx, epoch, applyCdef, outputMode) {
   inFlight.add(idx);
   const opts = {
     isInter: Boolean(container.isInter),
+    isQuadtree: Boolean(container.isQuadtree),
     frameType: container.frameTypes ? container.frameTypes[idx] : 0,
+    width: container.width,
+    height: container.height,
   };
   return pool
     .decodeFrame(idx, container.frames[idx], applyCdef, outputMode, opts)
@@ -196,7 +199,10 @@ async function decodeSingleImmediate(idx) {
     for (let f = 0; f <= clamped; f += 1) {
       const res = await pool.decodeFrame(f, container.frames[f], toggleCdef.checked, outputMode, {
         isInter: true,
+        isQuadtree: Boolean(container.isQuadtree),
         frameType: container.frameTypes[f],
+        width: container.width,
+        height: container.height,
       });
       if (seekEpoch !== streamEpoch) {
         res.bitmap?.close?.();
@@ -332,8 +338,8 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=10',
-      workerUrl: './ironav2-worker.js?v=10',
+      wasmUrl: './ironav2.wasm?v=11',
+      workerUrl: './ironav2-worker.js?v=11',
       maxWorkers: 12,
     });
     poolReady = true;

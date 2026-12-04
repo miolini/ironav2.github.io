@@ -15,6 +15,11 @@ let inPtr = 0;
 let inCap = 0;
 let outPtr = 0;
 let outCap = 0;
+let qtW = 0;
+let qtH = 0;
+let qtYPtr = 0;
+let qtUPtr = 0;
+let qtVPtr = 0;
 
 function ensureBuffers(neededIn, neededOut) {
   if (neededIn <= inCap && neededOut <= outCap && wPtr !== 0) {
@@ -58,8 +63,111 @@ self.onmessage = async (event) => {
 
     if (msg.type === 'decode') {
       const payload = new Uint8Array(msg.buffer);
+      const isQuadtree = Boolean(msg.isQuadtree);
       const isInter = Boolean(msg.isInter);
       const frameType = Number(msg.frameType ?? 0);
+
+      if (isQuadtree && typeof wasm.ironav2_wasm_decode_qt_frame_planes === 'function') {
+        const width = Number(msg.width);
+        const height = Number(msg.height);
+        const ySz = width * height;
+        const cSz = ySz >> 2;
+        if (
+          qtYPtr === 0 ||
+          width !== qtW ||
+          height !== qtH ||
+          (frameType === 0 && payload.byteLength > inCap)
+        ) {
+          const nextIn = Math.max(payload.byteLength, 2 * 1024 * 1024);
+          wasm.ironav2_wasm_reset_io();
+          wPtr = wasm.ironav2_wasm_alloc(4);
+          hPtr = wasm.ironav2_wasm_alloc(4);
+          inPtr = wasm.ironav2_wasm_alloc(nextIn);
+          qtYPtr = wasm.ironav2_wasm_alloc(ySz);
+          qtUPtr = wasm.ironav2_wasm_alloc(cSz);
+          qtVPtr = wasm.ironav2_wasm_alloc(cSz);
+          if (!inPtr || !qtYPtr || !qtUPtr || !qtVPtr) {
+            throw new RangeError(`WASM OOM allocating ${width}x${height} quadtree buffers`);
+          }
+          inCap = nextIn;
+          outPtr = 0;
+          outCap = 0;
+          qtW = width;
+          qtH = height;
+        }
+
+        new Uint8Array(memory.buffer).set(payload, inPtr);
+        const t0 = performance.now();
+        const rc = wasm.ironav2_wasm_decode_qt_frame_planes(
+          inPtr,
+          payload.byteLength,
+          width,
+          height,
+          qtYPtr,
+          qtUPtr,
+          qtVPtr,
+        );
+        const decodeMs = performance.now() - t0;
+        if (rc !== 0) {
+          throw new Error(`WASM quadtree decode error ${rc}`);
+        }
+
+        const mem = new Uint8Array(memory.buffer);
+        if (msg.outputMode === 'yuv420') {
+          const yCopy = new Uint8Array(ySz);
+          const uCopy = new Uint8Array(cSz);
+          const vCopy = new Uint8Array(cSz);
+          yCopy.set(mem.subarray(qtYPtr, qtYPtr + ySz));
+          uCopy.set(mem.subarray(qtUPtr, qtUPtr + cSz));
+          vCopy.set(mem.subarray(qtVPtr, qtVPtr + cSz));
+          self.postMessage(
+            {
+              type: 'frame',
+              format: 'yuv420',
+              jobId: msg.jobId,
+              frameIdx: msg.frameIdx,
+              width,
+              height,
+              decodeMs,
+              yBuffer: yCopy.buffer,
+              uBuffer: uCopy.buffer,
+              vBuffer: vCopy.buffer,
+            },
+            [yCopy.buffer, uCopy.buffer, vCopy.buffer],
+          );
+          return;
+        }
+
+        const rgba = new Uint8ClampedArray(ySz * 4);
+        const cw = width >> 1;
+        for (let y = 0; y < height; y += 1) {
+          const cRow = (y >> 1) * cw;
+          const yRow = y * width;
+          for (let x = 0; x < width; x += 1) {
+            const c = mem[qtYPtr + yRow + x] - 16;
+            const d = mem[qtUPtr + cRow + (x >> 1)] - 128;
+            const e = mem[qtVPtr + cRow + (x >> 1)] - 128;
+            const o = (yRow + x) * 4;
+            rgba[o] = (298 * c + 409 * e + 128) >> 8;
+            rgba[o + 1] = (298 * c - 100 * d - 208 * e + 128) >> 8;
+            rgba[o + 2] = (298 * c + 516 * d + 128) >> 8;
+            rgba[o + 3] = 255;
+          }
+        }
+        if (typeof createImageBitmap === 'function' && typeof ImageData === 'function') {
+          const bitmap = await createImageBitmap(new ImageData(rgba, width, height));
+          self.postMessage(
+            { type: 'frame', format: 'bitmap', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, bitmap },
+            [bitmap],
+          );
+        } else {
+          self.postMessage(
+            { type: 'frame', format: 'rgba', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, rgbaBuffer: rgba.buffer },
+            [rgba.buffer],
+          );
+        }
+        return;
+      }
 
       if (isInter && typeof wasm.ironav2_wasm_decode_iv2_frame_planes === 'function') {
         if (frameType === 0) {

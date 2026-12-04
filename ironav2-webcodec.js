@@ -297,7 +297,7 @@ export function parseAv2Stream(buffer) {
   if (bytes.byteLength >= 20) {
     const magic = new TextDecoder('ascii').decode(bytes.subarray(0, 3));
     const ver = bytes[3];
-    if (magic === 'IV2' && (ver === 1 || ver === 2)) {
+    if (magic === 'IV2' && (ver === 1 || ver === 2 || ver === 3)) {
       const view = new DataView(buffer);
       const width = view.getUint32(4, true);
       const height = view.getUint32(8, true);
@@ -312,6 +312,9 @@ export function parseAv2Stream(buffer) {
         if (ver === 2) {
           frameTypes.push(bytes[offset]);
           frames.push(new Uint8Array(buffer, offset + 1, byteLen - 1));
+        } else if (ver === 3) {
+          frameTypes.push(bytes[offset] & 1);
+          frames.push(new Uint8Array(buffer, offset, byteLen));
         } else {
           frameTypes.push(0);
           frames.push(new Uint8Array(buffer, offset, byteLen));
@@ -320,7 +323,8 @@ export function parseAv2Stream(buffer) {
       }
       return {
         version: ver,
-        isInter: ver === 2,
+        isInter: ver === 2 || ver === 3,
+        isQuadtree: ver === 3,
         width,
         height,
         fps,
@@ -430,8 +434,11 @@ export class IronAV2WorkerPool {
     const { promise, resolve, reject } = Promise.withResolvers();
     const jobId = this.#nextJobId++;
     const isInter = Boolean(options.isInter);
+    const isQuadtree = Boolean(options.isQuadtree);
     const frameType = Number(options.frameType ?? 0);
-    const job = { jobId, frameIdx, frameBytes, applyCdefLr, outputMode, isInter, frameType, resolve, reject };
+    const width = Number(options.width ?? 0);
+    const height = Number(options.height ?? 0);
+    const job = { jobId, frameIdx, frameBytes, applyCdefLr, outputMode, isInter, isQuadtree, frameType, width, height, resolve, reject };
     if (isInter) {
       this.#pinnedQueue.push(job);
     } else {
@@ -454,7 +461,10 @@ export class IronAV2WorkerPool {
         applyCdefLr: job.applyCdefLr,
         outputMode: job.outputMode,
         isInter: job.isInter,
+        isQuadtree: job.isQuadtree,
         frameType: job.frameType,
+        width: job.width,
+        height: job.height,
       },
       [copy.buffer],
     );
