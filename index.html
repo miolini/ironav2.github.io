@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IronAV2 WebCodecs — Pure LLVM IR &amp; MLIR AV2 Video Player</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-badge">AV2 • WebCodecs</span>
+        <h1>IronAV2</h1>
+      </div>
+      <p class="tagline">
+        Real-time browser decoding via a <strong>20 KB WebAssembly SIMD128</strong> decoder compiled from
+        <strong>100% pure LLVM 23 IR &amp; MLIR</strong> (zero C/C++/Rust).
+      </p>
+      <nav class="header-links" aria-label="Project links">
+        <a href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+        <a href="#bitstream-panel">OBU Inspector</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="player-card" aria-label="IronAV2 WebCodecs Video Player">
+      <div class="stage">
+        <canvas id="video-canvas" width="384" height="216"></canvas>
+        <div id="status-overlay" class="status-overlay" role="status" aria-live="polite">
+          Loading IronAV2 WebAssembly decoder &amp; AV2 bitstream…
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="scrubber-row">
+          <span id="time-current" class="mono">00:00.0</span>
+          <input
+            id="scrubber"
+            type="range"
+            min="0"
+            max="74"
+            value="0"
+            step="1"
+            aria-label="Seek frame"
+            disabled
+          >
+          <span id="time-total" class="mono">00:05.0</span>
+        </div>
+
+        <div class="button-row">
+          <div class="btn-group">
+            <button id="btn-play" class="btn primary" type="button" disabled>Play</button>
+            <button id="btn-prev" class="btn" type="button" disabled aria-label="Previous frame">◀ Prev</button>
+            <button id="btn-next" class="btn" type="button" disabled aria-label="Next frame">Next ▶</button>
+            <button id="btn-restart" class="btn" type="button" disabled>Restart</button>
+          </div>
+
+          <div class="btn-group options-group">
+            <label class="toggle">
+              <input id="toggle-cdef" type="checkbox" checked>
+              <span>CDEF + PC-Wiener LR</span>
+            </label>
+            <label class="speed-label">
+              <span>Speed</span>
+              <select id="select-speed" aria-label="Playback speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1.0×</option>
+                <option value="2">2.0×</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="telemetry-panel" id="bitstream-panel" aria-label="WebCodecs Decoder Telemetry">
+      <h2>WebCodecs Telemetry</h2>
+      <dl class="metrics-grid">
+        <div class="metric">
+          <dt>Codec Profile</dt>
+          <dd class="mono" id="m-codec">av02.0.04M.08</dd>
+        </div>
+        <div class="metric">
+          <dt>Output API</dt>
+          <dd class="mono" id="m-api">W3C VideoFrame</dd>
+        </div>
+        <div class="metric">
+          <dt>Resolution</dt>
+          <dd class="mono" id="m-res">384 × 216 (4:2:0)</dd>
+        </div>
+        <div class="metric">
+          <dt>Frame</dt>
+          <dd class="mono" id="m-frame">0 / 0</dd>
+        </div>
+        <div class="metric">
+          <dt>Decode Time</dt>
+          <dd class="mono accent" id="m-ms">— ms</dd>
+        </div>
+        <div class="metric">
+          <dt>Throughput</dt>
+          <dd class="mono accent" id="m-fps">— fps</dd>
+        </div>
+        <div class="metric">
+          <dt>Stream Size</dt>
+          <dd class="mono" id="m-size">— MB</dd>
+        </div>
+        <div class="metric">
+          <dt>Compression</dt>
+          <dd class="mono" id="m-ratio">—×</dd>
+        </div>
+      </dl>
+
+      <h3>Live AV2 Frame OBU Breakdown</h3>
+      <div class="obu-box mono" id="obu-details">
+        Waiting for first decoded frame…
+      </div>
+
+      <div class="video-credit">
+        <strong>Video License:</strong> CC0 Public Domain (copyright-free procedural Mandelbrot fractal zoom,
+        encoded frame-by-frame with <code>ironav2</code> pure LLVM IR + MLIR AV2 MSAC + Level-Map TXB encoder).
+      </div>
+    </aside>
+  </main>
+
+  <footer class="site-footer">
+    <p>
+      Powered by <a href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">IronAV2</a> —
+      100% pure LLVM 23 IR &amp; MLIR • BSD 2-Clause License.
+    </p>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
