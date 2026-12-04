@@ -1,6 +1,6 @@
 # IronAV2 WebCodecs Demo (`ironav2.github.io`)
 
-Live browser video player powered by **[IronAV2](https://github.com/miolini/ironav2)** — **the fastest AV2 video codec**, written in **100% pure LLVM 23 IR & MLIR**.
+Browser video player for **[IronAV2](https://github.com/miolini/ironav2)**, the fastest AV2 codec, written in 100% pure LLVM 23 IR and MLIR.
 
 ## Architecture
 
