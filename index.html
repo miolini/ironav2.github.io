@@ -27,9 +27,9 @@
   <main class="layout">
     <section class="player-card" aria-label="IronAV2 WebCodecs Video Player">
       <div class="stage">
-        <canvas id="video-canvas" width="384" height="216"></canvas>
+        <canvas id="video-canvas" width="768" height="432"></canvas>
         <div id="status-overlay" class="status-overlay" role="status" aria-live="polite">
-          Loading IronAV2 WebAssembly decoder &amp; AV2 bitstream…
+          Loading IronAV2 WebAssembly decoder &amp; 60 fps AV2 bitstream…
         </div>
       </div>
 
@@ -40,13 +40,13 @@
             id="scrubber"
             type="range"
             min="0"
-            max="74"
+            max="179"
             value="0"
             step="1"
             aria-label="Seek frame"
             disabled
           >
-          <span id="time-total" class="mono">00:05.0</span>
+          <span id="time-total" class="mono">00:03.0</span>
         </div>
 
         <div class="button-row">
@@ -88,7 +88,7 @@
         </div>
         <div class="metric">
           <dt>Resolution</dt>
-          <dd class="mono" id="m-res">384 × 216 (4:2:0)</dd>
+          <dd class="mono" id="m-res">768 × 432 @ 60 fps</dd>
         </div>
         <div class="metric">
           <dt>Frame</dt>

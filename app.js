@@ -31,7 +31,8 @@ let decoder = null;
 let currentFrameIdx = 0;
 let isPlaying = false;
 let rafId = 0;
-let lastTickMs = 0;
+let playAnchorMs = 0;
+let playAnchorFrame = 0;
 let playbackSpeed = 1.0;
 
 function formatTime(frameIdx, fps) {
@@ -90,10 +91,12 @@ function decodeAndPresent(idx) {
 
 function tick(now) {
   if (!isPlaying || !container) return;
-  const frameIntervalMs = 1000 / (container.fps * playbackSpeed);
-  if (now - lastTickMs >= frameIntervalMs) {
-    lastTickMs = now;
-    decodeAndPresent(currentFrameIdx + 1);
+  const elapsedSec = (now - playAnchorMs) / 1000;
+  const targetFrame =
+    (playAnchorFrame + Math.floor(elapsedSec * container.fps * playbackSpeed)) %
+    container.frameCount;
+  if (targetFrame !== currentFrameIdx) {
+    decodeAndPresent(targetFrame);
   }
   rafId = requestAnimationFrame(tick);
 }
@@ -102,7 +105,8 @@ function setPlaying(nextPlaying) {
   isPlaying = nextPlaying;
   btnPlay.textContent = isPlaying ? 'Pause' : 'Play';
   if (isPlaying) {
-    lastTickMs = performance.now();
+    playAnchorMs = performance.now();
+    playAnchorFrame = currentFrameIdx;
     rafId = requestAnimationFrame(tick);
   } else {
     cancelAnimationFrame(rafId);
@@ -125,7 +129,7 @@ async function init() {
     canvas.height = container.height;
     scrubber.max = String(container.frameCount - 1);
     timeTotal.textContent = formatTime(container.frameCount, container.fps);
-    mRes.textContent = `${container.width} × ${container.height} (4:2:0)`;
+    mRes.textContent = `${container.width} × ${container.height} @ ${container.fps} fps`;
     mSize.textContent = `${(container.totalBytes / (1024 * 1024)).toFixed(2)} MB`;
 
     const rawBytes = container.frameCount * container.width * container.height * 1.5;
@@ -184,6 +188,10 @@ toggleCdef.addEventListener('change', () => {
 });
 selectSpeed.addEventListener('change', () => {
   playbackSpeed = Number(selectSpeed.value);
+  if (isPlaying) {
+    playAnchorMs = performance.now();
+    playAnchorFrame = currentFrameIdx;
+  }
 });
 
 init();
