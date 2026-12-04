@@ -1,8 +1,8 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=11';
-import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=11';
+} from './ironav2-webcodec.js?v=12';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=12';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -338,8 +338,8 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=11',
-      workerUrl: './ironav2-worker.js?v=11',
+      wasmUrl: './ironav2.wasm?v=12',
+      workerUrl: './ironav2-worker.js?v=12',
       maxWorkers: 12,
     });
     poolReady = true;
