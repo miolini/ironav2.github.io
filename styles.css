@@ -144,15 +144,20 @@
   .stage {
     position: relative;
     background: #05070c;
-    aspect-ratio: 16 / 9;
+    min-block-size: 320px;
+    max-block-size: 72dvh;
     display: grid;
     place-items: center;
+    padding-block: 0.5rem;
   }
 
   #video-canvas {
-    inline-size: 100%;
-    block-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: calc(72dvh - 1rem);
+    inline-size: auto;
+    block-size: auto;
     display: block;
+    object-fit: contain;
     image-rendering: auto;
   }
 

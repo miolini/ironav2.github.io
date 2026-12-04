@@ -27,7 +27,7 @@
   <main class="layout">
     <section class="player-card" aria-label="IronAV2 WebCodecs Video Player">
       <div class="stage">
-        <canvas id="video-canvas" width="768" height="432"></canvas>
+        <canvas id="video-canvas" width="360" height="640"></canvas>
         <div id="status-overlay" class="status-overlay" role="status" aria-live="polite">
           Loading IronAV2 WebAssembly decoder &amp; 60 fps AV2 bitstream…
         </div>
@@ -40,13 +40,13 @@
             id="scrubber"
             type="range"
             min="0"
-            max="179"
+            max="335"
             value="0"
             step="1"
             aria-label="Seek frame"
             disabled
           >
-          <span id="time-total" class="mono">00:03.0</span>
+          <span id="time-total" class="mono">00:05.6</span>
         </div>
 
         <div class="button-row">
@@ -88,7 +88,7 @@
         </div>
         <div class="metric">
           <dt>Resolution</dt>
-          <dd class="mono" id="m-res">768 × 432 @ 60 fps</dd>
+          <dd class="mono" id="m-res">360 × 640 @ 60 fps</dd>
         </div>
         <div class="metric">
           <dt>Frame</dt>
@@ -118,8 +118,8 @@
       </div>
 
       <div class="video-credit">
-        <strong>Video License:</strong> CC0 Public Domain (copyright-free procedural Mandelbrot fractal zoom,
-        encoded frame-by-frame with <code>ironav2</code> pure LLVM IR + MLIR AV2 MSAC + Level-Map TXB encoder).
+        <strong>Source Video:</strong> Real camera footage (<code>dog.mp4</code>, 360×640 @ 60 fps, 336 frames),
+        transcoded frame-by-frame with <code>ironav2</code> pure LLVM IR + MLIR AV2 MSAC + Level-Map TXB encoder.
       </div>
     </aside>
   </main>
