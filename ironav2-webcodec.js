@@ -335,6 +335,28 @@ export function parseAv2Stream(buffer) {
       };
     }
   }
+  // Detect ISOBMFF MP4 (av02 + av2C): 'ftyp' at byte offset 4
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return {
+      version: 15,
+      isAv2Mp4: true,
+      isInter: true,
+      width: 0,
+      height: 0,
+      fps: 30,
+      frameCount: 0,
+      totalBytes: buffer.byteLength,
+      rawBuffer: buffer,
+      frames: [],
+      frameTypes: [],
+    };
+  }
   // Universal fallback: treat raw .obu bitstream as a 1-frame AV2 stream (resolution auto-probed)
   return {
     version: 0,
@@ -430,6 +452,24 @@ export class IronAV2WorkerPool {
     this.#ready = true;
   }
 
+  openMp4(buffer) {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const jobId = this.#nextJobId++;
+    const job = { kind: 'open_mp4', jobId, buffer, resolve, reject };
+    this.#pinnedQueue.push(job);
+    this.#pump();
+    return promise;
+  }
+
+  decodeMp4Frame(frameIdx, outputMode = 'yuv420') {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const jobId = this.#nextJobId++;
+    const job = { kind: 'decode_mp4_frame', jobId, frameIdx, outputMode, resolve, reject };
+    this.#pinnedQueue.push(job);
+    this.#pump();
+    return promise;
+  }
+
   decodeFrame(frameIdx, frameBytes, applyCdefLr = false, outputMode = 'yuv420', options = {}) {
     const { promise, resolve, reject } = Promise.withResolvers();
     const jobId = this.#nextJobId++;
@@ -450,6 +490,28 @@ export class IronAV2WorkerPool {
 
   #dispatch(worker, job) {
     this.#pending.set(job.jobId, { resolve: job.resolve, reject: job.reject });
+    if (job.kind === 'open_mp4') {
+      const copy = new Uint8Array(job.buffer.byteLength);
+      copy.set(new Uint8Array(job.buffer));
+      worker.postMessage(
+        {
+          type: 'open_mp4',
+          jobId: job.jobId,
+          buffer: copy.buffer,
+        },
+        [copy.buffer],
+      );
+      return;
+    }
+    if (job.kind === 'decode_mp4_frame') {
+      worker.postMessage({
+        type: 'decode_mp4_frame',
+        jobId: job.jobId,
+        frameIdx: job.frameIdx,
+        outputMode: job.outputMode,
+      });
+      return;
+    }
     const copy = new Uint8Array(job.frameBytes.byteLength);
     copy.set(job.frameBytes);
     worker.postMessage(

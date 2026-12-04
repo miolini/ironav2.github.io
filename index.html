@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2 — WebCodecs AV2 Video Gallery</title>
-  <link rel="stylesheet" href="./styles.css?v=12">
+  <link rel="stylesheet" href="./styles.css?v=13">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>IronAV2</h1>
-      <span class="pill mono">AV2 • WebCodecs • 33 KB WASM</span>
+      <span class="pill mono">AV2 (AVM v15) • WebCodecs • 164 KB WASM</span>
     </div>
     <a class="repo-link" href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">
       GitHub ↗
@@ -64,9 +64,9 @@
               <input id="toggle-60fps" type="checkbox">
               <span>60fps</span>
             </label>
-            <label class="icon-btn" title="Open local .iv2 or .obu AV2 file" aria-label="Open local AV2 file">
+            <label class="icon-btn" title="Open local .mp4 (av02), .iv2, or .obu AV2 file" aria-label="Open local AV2 file">
               📂
-              <input id="file-open" type="file" accept=".iv2,.obu" hidden>
+              <input id="file-open" type="file" accept=".mp4,.iv2,.obu" hidden>
             </label>
             <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Toggle fullscreen" title="Fullscreen (F)">
               ⛶
@@ -148,6 +148,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • BSD 2-Clause)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=12"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </body>
 </html>

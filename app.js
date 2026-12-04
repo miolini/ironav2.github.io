@@ -1,8 +1,8 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=12';
-import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=12';
+} from './ironav2-webcodec.js?v=13';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=13';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -47,7 +47,7 @@ const readyFrames = new Map();
 const inFlight = new Set();
 
 function streamUrl(video, bitrate) {
-  return `./streams/${video}_${bitrate}.iv2`;
+  return `./streams/${video}_${bitrate}.mp4`;
 }
 
 function targetFps() {
@@ -83,15 +83,16 @@ function flushLookahead() {
 
 function enqueueFrame(idx, epoch, applyCdef, outputMode) {
   inFlight.add(idx);
-  const opts = {
-    isInter: Boolean(container.isInter),
-    isQuadtree: Boolean(container.isQuadtree),
-    frameType: container.frameTypes ? container.frameTypes[idx] : 0,
-    width: container.width,
-    height: container.height,
-  };
-  return pool
-    .decodeFrame(idx, container.frames[idx], applyCdef, outputMode, opts)
+  const p = container.isAv2Mp4
+    ? pool.decodeMp4Frame(idx, outputMode)
+    : pool.decodeFrame(idx, container.frames[idx], applyCdef, outputMode, {
+        isInter: Boolean(container.isInter),
+        isQuadtree: Boolean(container.isQuadtree),
+        frameType: container.frameTypes ? container.frameTypes[idx] : 0,
+        width: container.width,
+        height: container.height,
+      });
+  return p
     .then((res) => {
       inFlight.delete(idx);
       if (epoch !== streamEpoch) {
@@ -173,7 +174,7 @@ function presentItem(item) {
   const liveFps = spanMs > 80 ? ((frameTimes.length - 1) * 1000) / spanMs : fps;
   const bitrate = formatBitrate(container.totalBytes, container.frameCount, container.fps);
   const backend = gpuRenderer?.backend ?? 'CPU';
-  const workersLabel = container.isInter ? 'I+P' : `${pool.workerCount}W`;
+  const workersLabel = container.isAv2Mp4 ? 'AVM v15' : (container.isInter ? 'I+P' : `${pool.workerCount}W`);
   fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${workersLabel} • ${lastDecodeMs.toFixed(1)} ms`;
   statPill.textContent = `${container.width}×${container.height} • ${container.fps}fps • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
 }
@@ -197,13 +198,15 @@ async function decodeSingleImmediate(idx) {
     const seekEpoch = streamEpoch;
     let lastRes = null;
     for (let f = 0; f <= clamped; f += 1) {
-      const res = await pool.decodeFrame(f, container.frames[f], toggleCdef.checked, outputMode, {
-        isInter: true,
-        isQuadtree: Boolean(container.isQuadtree),
-        frameType: container.frameTypes[f],
-        width: container.width,
-        height: container.height,
-      });
+      const res = container.isAv2Mp4
+        ? await pool.decodeMp4Frame(f, outputMode)
+        : await pool.decodeFrame(f, container.frames[f], toggleCdef.checked, outputMode, {
+            isInter: true,
+            isQuadtree: Boolean(container.isQuadtree),
+            frameType: container.frameTypes[f],
+            width: container.width,
+            height: container.height,
+          });
       if (seekEpoch !== streamEpoch) {
         res.bitmap?.close?.();
         return;
@@ -338,14 +341,23 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=12',
-      workerUrl: './ironav2-worker.js?v=12',
-      maxWorkers: 12,
+      wasmUrl: './ironav2.wasm?v=13',
+      workerUrl: './ironav2-worker.js?v=13',
+      maxWorkers: 4,
     });
     poolReady = true;
   }
 
   if (token !== activeLoadToken) return;
+
+  if (container.isAv2Mp4) {
+    const opened = await pool.openMp4(container.rawBuffer);
+    if (token !== activeLoadToken) return;
+    container.width = opened.width;
+    container.height = opened.height;
+    container.fps = opened.fps;
+    container.frameCount = opened.frameCount;
+  }
 
   if (container.width > 0 && container.height > 0) {
     canvas.width = container.width;

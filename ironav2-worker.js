@@ -20,6 +20,11 @@ let qtH = 0;
 let qtYPtr = 0;
 let qtUPtr = 0;
 let qtVPtr = 0;
+let av2Mp4W = 0;
+let av2Mp4H = 0;
+let av2Mp4YPtr = 0;
+let av2Mp4UPtr = 0;
+let av2Mp4VPtr = 0;
 
 function ensureBuffers(neededIn, neededOut) {
   if (neededIn <= inCap && neededOut <= outCap && wPtr !== 0) {
@@ -58,6 +63,135 @@ self.onmessage = async (event) => {
       wasm = instance.exports;
       memory = instance.exports.memory;
       self.postMessage({ type: 'ready' });
+      return;
+    }
+
+    if (msg.type === 'open_mp4') {
+      const mp4Bytes = new Uint8Array(msg.buffer);
+      wasm.ironav2_wasm_reset_io();
+      wPtr = 0;
+      hPtr = 0;
+      inPtr = 0;
+      inCap = 0;
+      outPtr = 0;
+      outCap = 0;
+      qtYPtr = 0;
+
+      const mp4Ptr = wasm.ironav2_wasm_alloc(mp4Bytes.byteLength);
+      const infoPtr = wasm.ironav2_wasm_alloc(20);
+      if (!mp4Ptr || !infoPtr) {
+        throw new RangeError(`WASM OOM allocating ${mp4Bytes.byteLength} B for av02 MP4`);
+      }
+      new Uint8Array(memory.buffer, mp4Ptr, mp4Bytes.byteLength).set(mp4Bytes);
+      const nf = wasm.ironav2_wasm_av2_mp4_open(mp4Ptr, mp4Bytes.byteLength, infoPtr);
+      if (nf <= 0) {
+        throw new Error(`Invalid AVM/AV2 av02 MP4 (rc=${nf})`);
+      }
+      const info = new Int32Array(memory.buffer, infoPtr, 5);
+      const width = info[0];
+      const height = info[1];
+      const timescale = info[2];
+      const duration = Math.max(1, info[3]);
+      const frameCount = info[4];
+      const ySz = width * height;
+      const uvW = (width + 1) >> 1;
+      const uvH = (height + 1) >> 1;
+      const uvSz = uvW * uvH;
+      av2Mp4YPtr = wasm.ironav2_wasm_alloc(ySz);
+      av2Mp4UPtr = wasm.ironav2_wasm_alloc(uvSz);
+      av2Mp4VPtr = wasm.ironav2_wasm_alloc(uvSz);
+      if (!av2Mp4YPtr || !av2Mp4UPtr || !av2Mp4VPtr) {
+        throw new RangeError(`WASM OOM allocating ${width}x${height} YUV420 output planes`);
+      }
+      av2Mp4W = width;
+      av2Mp4H = height;
+      const fps = Math.max(1, Math.round((timescale * frameCount) / duration));
+      self.postMessage({
+        type: 'mp4_opened',
+        jobId: msg.jobId,
+        width,
+        height,
+        fps,
+        fpsNum: timescale,
+        fpsDen: duration,
+        frameCount,
+      });
+      return;
+    }
+
+    if (msg.type === 'decode_mp4_frame') {
+      const width = av2Mp4W;
+      const height = av2Mp4H;
+      const ySz = width * height;
+      const uvW = (width + 1) >> 1;
+      const uvH = (height + 1) >> 1;
+      const uvSz = uvW * uvH;
+
+      const t0 = performance.now();
+      const rc = wasm.ironav2_wasm_av2_mp4_decode_frame(
+        msg.frameIdx,
+        av2Mp4YPtr,
+        av2Mp4UPtr,
+        av2Mp4VPtr,
+      );
+      const decodeMs = performance.now() - t0;
+      if (rc !== 0) {
+        throw new Error(`AVM v15.0.0 WASM decode error ${rc} at frame ${msg.frameIdx}`);
+      }
+
+      const mem = new Uint8Array(memory.buffer);
+      if (msg.outputMode === 'yuv420') {
+        const yCopy = new Uint8Array(ySz);
+        const uCopy = new Uint8Array(uvSz);
+        const vCopy = new Uint8Array(uvSz);
+        yCopy.set(mem.subarray(av2Mp4YPtr, av2Mp4YPtr + ySz));
+        uCopy.set(mem.subarray(av2Mp4UPtr, av2Mp4UPtr + uvSz));
+        vCopy.set(mem.subarray(av2Mp4VPtr, av2Mp4VPtr + uvSz));
+        self.postMessage(
+          {
+            type: 'frame',
+            format: 'yuv420',
+            jobId: msg.jobId,
+            frameIdx: msg.frameIdx,
+            width,
+            height,
+            decodeMs,
+            yBuffer: yCopy.buffer,
+            uBuffer: uCopy.buffer,
+            vBuffer: vCopy.buffer,
+          },
+          [yCopy.buffer, uCopy.buffer, vCopy.buffer],
+        );
+        return;
+      }
+
+      const rgba = new Uint8ClampedArray(ySz * 4);
+      for (let y = 0; y < height; y += 1) {
+        const cRow = (y >> 1) * uvW;
+        const yRow = y * width;
+        for (let x = 0; x < width; x += 1) {
+          const c = mem[av2Mp4YPtr + yRow + x] - 16;
+          const d = mem[av2Mp4UPtr + cRow + (x >> 1)] - 128;
+          const e = mem[av2Mp4VPtr + cRow + (x >> 1)] - 128;
+          const o = (yRow + x) * 4;
+          rgba[o] = (298 * c + 409 * e + 128) >> 8;
+          rgba[o + 1] = (298 * c - 100 * d - 208 * e + 128) >> 8;
+          rgba[o + 2] = (298 * c + 516 * d + 128) >> 8;
+          rgba[o + 3] = 255;
+        }
+      }
+      if (typeof createImageBitmap === 'function' && typeof ImageData === 'function') {
+        const bitmap = await createImageBitmap(new ImageData(rgba, width, height));
+        self.postMessage(
+          { type: 'frame', format: 'bitmap', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, bitmap },
+          [bitmap],
+        );
+      } else {
+        self.postMessage(
+          { type: 'frame', format: 'rgba', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, rgbaBuffer: rgba.buffer },
+          [rgba.buffer],
+        );
+      }
       return;
     }
 
