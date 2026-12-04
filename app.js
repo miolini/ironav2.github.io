@@ -1,11 +1,11 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=8';
+} from './ironav2-webcodec.js?v=9';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=9';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
-const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 const statusOverlay = document.getElementById('status-overlay');
 const fpsBadge = document.getElementById('fps-badge');
 const scrubber = document.getElementById('scrubber');
@@ -21,6 +21,7 @@ const cards = [...document.querySelectorAll('.card')];
 const streamCache = new Map();
 const pool = new IronAV2WorkerPool();
 let poolReady = false;
+let gpuRenderer = null;
 
 let container = null;
 let currentFrameIdx = 0;
@@ -81,8 +82,9 @@ function scheduleLookahead(startIdx) {
     if (readyFrames.has(idx) || inFlight.has(idx)) continue;
 
     inFlight.add(idx);
+    const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
     pool
-      .decodeFrame(idx, container.frames[idx], applyCdef)
+      .decodeFrame(idx, container.frames[idx], applyCdef, outputMode)
       .then((res) => {
         inFlight.delete(idx);
         if (epoch !== streamEpoch) {
@@ -103,21 +105,23 @@ function scheduleLookahead(startIdx) {
 }
 
 function presentItem(item) {
-  if (canvas.width !== item.width || canvas.height !== item.height) {
-    canvas.width = item.width;
-    canvas.height = item.height;
-    if (container && container.width === 0) {
-      container.width = item.width;
-      container.height = item.height;
-    }
+  if (container && container.width === 0) {
+    container.width = item.width;
+    container.height = item.height;
   }
 
-  if (item.bitmap) {
-    ctx.drawImage(item.bitmap, 0, 0, canvas.width, canvas.height);
-    item.bitmap.close();
-  } else if (item.rgbaBuffer) {
-    const img = new ImageData(new Uint8ClampedArray(item.rgbaBuffer), item.width, item.height);
-    ctx.putImageData(img, 0, 0);
+  if (item.format === 'yuv420' && gpuRenderer?.isGpu) {
+    gpuRenderer.renderYuv420(
+      new Uint8Array(item.yBuffer),
+      new Uint8Array(item.uBuffer),
+      new Uint8Array(item.vBuffer),
+      item.width,
+      item.height,
+    );
+  } else if (item.bitmap && gpuRenderer?.renderBitmap) {
+    gpuRenderer.renderBitmap(item.bitmap, item.width, item.height);
+  } else if (item.rgbaBuffer && gpuRenderer?.renderRgba) {
+    gpuRenderer.renderRgba(item.rgbaBuffer, item.width, item.height);
   }
 
   currentFrameIdx = item.frameIdx;
@@ -134,7 +138,8 @@ function presentItem(item) {
   const spanMs = frameTimes.length > 1 ? now - frameTimes[0] : 0;
   const liveFps = spanMs > 80 ? ((frameTimes.length - 1) * 1000) / spanMs : fps;
   const bitrate = formatBitrate(container.totalBytes, container.frameCount, container.fps);
-  fpsBadge.textContent = `${liveFps.toFixed(1)} fps • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
+  const backend = gpuRenderer?.backend ?? 'CPU';
+  fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
   statPill.textContent = `${container.width}×${container.height} • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
 }
 
@@ -150,7 +155,8 @@ async function decodeSingleImmediate(idx) {
   }
   const epoch = streamEpoch;
   try {
-    const res = await pool.decodeFrame(clamped, container.frames[clamped], toggleCdef.checked);
+    const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
+    const res = await pool.decodeFrame(clamped, container.frames[clamped], toggleCdef.checked, outputMode);
     if (epoch !== streamEpoch) {
       res.bitmap?.close?.();
       return;
@@ -247,10 +253,14 @@ async function activateParsedStream(parsed, token) {
   flushLookahead();
   container = parsed;
 
+  if (!gpuRenderer) {
+    gpuRenderer = await createIronAV2GpuRenderer(canvas);
+  }
+
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=8',
-      workerUrl: './ironav2-worker.js?v=8',
+      wasmUrl: './ironav2.wasm?v=9',
+      workerUrl: './ironav2-worker.js?v=9',
       maxWorkers: 12,
     });
     poolReady = true;

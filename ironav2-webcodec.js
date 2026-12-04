@@ -404,10 +404,10 @@ export class IronAV2WorkerPool {
     this.#ready = true;
   }
 
-  decodeFrame(frameIdx, frameBytes, applyCdefLr = false) {
+  decodeFrame(frameIdx, frameBytes, applyCdefLr = false, outputMode = 'yuv420') {
     const { promise, resolve, reject } = Promise.withResolvers();
     const jobId = this.#nextJobId++;
-    this.#queue.push({ jobId, frameIdx, frameBytes, applyCdefLr, resolve, reject });
+    this.#queue.push({ jobId, frameIdx, frameBytes, applyCdefLr, outputMode, resolve, reject });
     this.#pump();
     return promise;
   }
@@ -428,6 +428,7 @@ export class IronAV2WorkerPool {
           frameIdx: job.frameIdx,
           buffer: copy.buffer,
           applyCdefLr: job.applyCdefLr,
+          outputMode: job.outputMode,
         },
         [copy.buffer],
       );
