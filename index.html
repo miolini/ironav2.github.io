@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2 — WebCodecs AV2 Video Gallery</title>
-  <link rel="stylesheet" href="./styles.css?v=5">
+  <link rel="stylesheet" href="./styles.css?v=6">
 </head>
 <body>
   <header class="topbar">
@@ -49,10 +49,14 @@
           </div>
 
           <div class="hud-group">
-            <span class="stat-pill mono" id="stat-pill">1920×1080 • 24fps</span>
+            <span class="stat-pill mono" id="stat-pill">1920×1080 • 60fps</span>
             <label class="cdef-toggle" title="Toggle AV2 CDEF + PC-Wiener Loop Restoration">
-              <input id="toggle-cdef" type="checkbox" checked>
+              <input id="toggle-cdef" type="checkbox">
               <span>CDEF</span>
+            </label>
+            <label class="cdef-toggle" title="Target 60 fps playback across multi-core WASM workers">
+              <input id="toggle-60fps" type="checkbox" checked>
+              <span>60fps</span>
             </label>
             <label class="icon-btn" title="Open local .iv2 or .obu AV2 file" aria-label="Open local AV2 file">
               📂
@@ -123,6 +127,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • BSD 2-Clause)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

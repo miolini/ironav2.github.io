@@ -1,11 +1,11 @@
 import {
-  IronAV2VideoDecoder,
+  IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=4';
+} from './ironav2-webcodec.js?v=6';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 const statusOverlay = document.getElementById('status-overlay');
 const fpsBadge = document.getElementById('fps-badge');
 const scrubber = document.getElementById('scrubber');
@@ -14,20 +14,34 @@ const statPill = document.getElementById('stat-pill');
 const btnPlay = document.getElementById('btn-play');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 const toggleCdef = document.getElementById('toggle-cdef');
+const toggle60fps = document.getElementById('toggle-60fps');
 const fileOpen = document.getElementById('file-open');
 const cards = [...document.querySelectorAll('.card')];
 
 const streamCache = new Map();
+const pool = new IronAV2WorkerPool();
+let poolReady = false;
+
 let container = null;
-let decoder = null;
 let currentFrameIdx = 0;
 let isPlaying = false;
 let rafId = 0;
 let playAnchorMs = 0;
 let playAnchorFrame = 0;
 let activeLoadToken = 0;
+let streamEpoch = 0;
 let idleTimer = 0;
 let frameTimes = [];
+let lastDecodeMs = 0;
+
+// Lookahead ring buffer of pre-decoded GPU-ready ImageBitmaps
+const readyFrames = new Map();
+const inFlight = new Set();
+
+function targetFps() {
+  if (!container) return 60;
+  return toggle60fps?.checked ? 60 : container.fps;
+}
 
 function formatTime(frameIdx, fps) {
   const sec = frameIdx / Math.max(1, fps);
@@ -36,65 +50,137 @@ function formatTime(frameIdx, fps) {
   return `${String(mins).padStart(2, '0')}:${rem}`;
 }
 
-function renderVideoFrame(frame) {
-  if (canvas.width !== frame.codedWidth || canvas.height !== frame.codedHeight) {
-    canvas.width = frame.codedWidth;
-    canvas.height = frame.codedHeight;
-    if (container && container.width === 0) {
-      container.width = frame.codedWidth;
-      container.height = frame.codedHeight;
-    }
+function flushLookahead() {
+  streamEpoch += 1;
+  pool.clearQueue();
+  for (const item of readyFrames.values()) {
+    item.bitmap?.close?.();
   }
-  if (typeof globalThis.VideoFrame === 'function' && frame instanceof VideoFrame) {
-    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-    frame.close();
-  } else if (frame.imageData) {
-    ctx.putImageData(frame.imageData, 0, 0);
+  readyFrames.clear();
+  inFlight.clear();
+}
+
+function scheduleLookahead(startIdx) {
+  if (!container || !poolReady) return;
+  const depth = Math.min(container.frameCount, Math.max(8, pool.workerCount * 2));
+  const epoch = streamEpoch;
+  const applyCdef = toggleCdef.checked;
+
+  for (let offset = 0; offset < depth; offset += 1) {
+    const idx = (startIdx + offset) % container.frameCount;
+    if (readyFrames.has(idx) || inFlight.has(idx)) continue;
+
+    inFlight.add(idx);
+    pool
+      .decodeFrame(idx, container.frames[idx], applyCdef)
+      .then((res) => {
+        inFlight.delete(idx);
+        if (epoch !== streamEpoch) {
+          res.bitmap?.close?.();
+          return;
+        }
+        const prev = readyFrames.get(idx);
+        prev?.bitmap?.close?.();
+        readyFrames.set(idx, res);
+      })
+      .catch((err) => {
+        inFlight.delete(idx);
+        if (err?.name === 'AbortError' || epoch !== streamEpoch) return;
+        statusOverlay.textContent = `Decoder error: ${err.message}`;
+        statusOverlay.classList.remove('hidden');
+      });
   }
 }
 
-function decodeAndPresent(idx) {
-  if (!container || !decoder) return;
-  const clamped = ((idx % container.frameCount) + container.frameCount) % container.frameCount;
-  currentFrameIdx = clamped;
-  const frameBytes = container.frames[clamped];
+function presentItem(item) {
+  if (canvas.width !== item.width || canvas.height !== item.height) {
+    canvas.width = item.width;
+    canvas.height = item.height;
+    if (container && container.width === 0) {
+      container.width = item.width;
+      container.height = item.height;
+    }
+  }
 
-  const chunkInit = {
-    type: 'key',
-    timestamp: Math.round((clamped * 1_000_000) / container.fps),
-    duration: Math.round(1_000_000 / container.fps),
-    data: frameBytes,
-  };
+  if (item.bitmap) {
+    ctx.drawImage(item.bitmap, 0, 0, canvas.width, canvas.height);
+    item.bitmap.close();
+  } else if (item.rgbaBuffer) {
+    const img = new ImageData(new Uint8ClampedArray(item.rgbaBuffer), item.width, item.height);
+    ctx.putImageData(img, 0, 0);
+  }
 
-  const chunk =
-    typeof globalThis.EncodedVideoChunk === 'function'
-      ? new EncodedVideoChunk(chunkInit)
-      : chunkInit;
+  currentFrameIdx = item.frameIdx;
+  lastDecodeMs = item.decodeMs;
+  const fps = targetFps();
+  scrubber.value = String(currentFrameIdx);
+  timeDisplay.textContent = `${formatTime(currentFrameIdx, fps)} / ${formatTime(container.frameCount, fps)}`;
 
-  decoder.decode(chunk);
-
-  scrubber.value = String(clamped);
-  timeDisplay.textContent = `${formatTime(clamped, container.fps)} / ${formatTime(container.frameCount, container.fps)}`;
-  const ms = decoder.lastDecodeMs;
   const now = performance.now();
   frameTimes.push(now);
   while (frameTimes.length > 1 && now - frameTimes[0] > 1000) {
     frameTimes.shift();
   }
   const spanMs = frameTimes.length > 1 ? now - frameTimes[0] : 0;
-  const liveFps = spanMs > 50 ? ((frameTimes.length - 1) * 1000) / spanMs : 1000 / Math.max(0.1, ms);
-  fpsBadge.textContent = `${liveFps.toFixed(1)} fps • ${ms.toFixed(1)} ms`;
-  statPill.textContent = `${container.width}×${container.height} • target ${container.fps}fps`;
+  const liveFps = spanMs > 80 ? ((frameTimes.length - 1) * 1000) / spanMs : fps;
+  fpsBadge.textContent = `${liveFps.toFixed(1)} fps • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
+  statPill.textContent = `${container.width}×${container.height} • target ${fps}fps`;
+}
+
+async function decodeSingleImmediate(idx) {
+  if (!container || !poolReady) return;
+  const clamped = ((idx % container.frameCount) + container.frameCount) % container.frameCount;
+  const cached = readyFrames.get(clamped);
+  if (cached) {
+    readyFrames.delete(clamped);
+    presentItem(cached);
+    scheduleLookahead((clamped + 1) % container.frameCount);
+    return;
+  }
+  const epoch = streamEpoch;
+  try {
+    const res = await pool.decodeFrame(clamped, container.frames[clamped], toggleCdef.checked);
+    if (epoch !== streamEpoch) {
+      res.bitmap?.close?.();
+      return;
+    }
+    presentItem(res);
+    scheduleLookahead((clamped + 1) % container.frameCount);
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      statusOverlay.textContent = `Decoder error: ${err.message}`;
+      statusOverlay.classList.remove('hidden');
+    }
+  }
 }
 
 function tick(now) {
   if (!isPlaying || !container) return;
+  const fps = targetFps();
   const elapsedSec = (now - playAnchorMs) / 1000;
-  const targetFrame =
-    (playAnchorFrame + Math.floor(elapsedSec * container.fps)) %
-    container.frameCount;
-  if (targetFrame !== currentFrameIdx) {
-    decodeAndPresent(targetFrame);
+  const desired =
+    (playAnchorFrame + Math.floor(elapsedSec * fps)) % container.frameCount;
+
+  if (desired !== currentFrameIdx) {
+    const item = readyFrames.get(desired);
+    if (item) {
+      readyFrames.delete(desired);
+      presentItem(item);
+      scheduleLookahead((desired + 1) % container.frameCount);
+    } else {
+      // If desired frame is still decoding, grab the next ready frame in-order to avoid stalling
+      const next = (currentFrameIdx + 1) % container.frameCount;
+      const fallback = readyFrames.get(next);
+      if (fallback) {
+        readyFrames.delete(next);
+        presentItem(fallback);
+        playAnchorMs = now;
+        playAnchorFrame = next;
+        scheduleLookahead((next + 1) % container.frameCount);
+      } else {
+        scheduleLookahead(desired);
+      }
+    }
   }
   rafId = requestAnimationFrame(tick);
 }
@@ -106,14 +192,15 @@ function setPlaying(nextPlaying) {
     frameTimes = [];
     playAnchorMs = performance.now();
     playAnchorFrame = currentFrameIdx;
+    scheduleLookahead((currentFrameIdx + 1) % container.frameCount);
     rafId = requestAnimationFrame(tick);
     bumpIdle();
   } else {
     cancelAnimationFrame(rafId);
     theater.classList.remove('idle');
     clearTimeout(idleTimer);
-    if (decoder && decoder.lastDecodeMs > 0) {
-      fpsBadge.textContent = `Paused • ${decoder.lastDecodeMs.toFixed(1)} ms`;
+    if (lastDecodeMs > 0) {
+      fpsBadge.textContent = `Paused • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
     }
   }
 }
@@ -145,39 +232,34 @@ function syncFullscreenIcon() {
 
 async function activateParsedStream(parsed, token) {
   if (token !== activeLoadToken) return;
+  flushLookahead();
   container = parsed;
+
+  if (!poolReady) {
+    await pool.init({
+      wasmUrl: './ironav2.wasm?v=6',
+      workerUrl: './ironav2-worker.js?v=6',
+      maxWorkers: 8,
+    });
+    poolReady = true;
+  }
+
+  if (token !== activeLoadToken) return;
 
   if (container.width > 0 && container.height > 0) {
     canvas.width = container.width;
     canvas.height = container.height;
   }
   scrubber.max = String(Math.max(0, container.frameCount - 1));
-
-  if (!decoder) {
-    decoder = new IronAV2VideoDecoder({
-      output: renderVideoFrame,
-      error: (err) => {
-        statusOverlay.textContent = `Decoder error: ${err.message}`;
-        statusOverlay.classList.remove('hidden');
-      },
-    });
-  }
-
-  await decoder.configure({
-    codec: 'av02.0.04M.08',
-    codedWidth: container.width,
-    codedHeight: container.height,
-    wasmUrl: './ironav2.wasm?v=4',
-    applyCdefLr: toggleCdef.checked,
-  });
-
-  if (token !== activeLoadToken) return;
-
   statusOverlay.classList.add('hidden');
   scrubber.disabled = container.frameCount <= 1;
   btnPlay.disabled = container.frameCount <= 1;
 
-  decodeAndPresent(0);
+  // Prime lookahead buffer with first batch of frames across all workers
+  scheduleLookahead(0);
+  await decodeSingleImmediate(0);
+  if (token !== activeLoadToken) return;
+
   if (container.frameCount > 1) {
     setPlaying(true);
   }
@@ -186,6 +268,7 @@ async function activateParsedStream(parsed, token) {
 async function loadStream(url, title) {
   const token = ++activeLoadToken;
   setPlaying(false);
+  flushLookahead();
   statusOverlay.textContent = `Loading ${title}…`;
   statusOverlay.classList.remove('hidden');
   scrubber.disabled = true;
@@ -221,13 +304,24 @@ theater.addEventListener('pointermove', bumpIdle);
 
 scrubber.addEventListener('input', () => {
   setPlaying(false);
-  decodeAndPresent(Number(scrubber.value));
+  flushLookahead();
+  decodeSingleImmediate(Number(scrubber.value));
 });
 
 toggleCdef.addEventListener('change', () => {
-  if (decoder) {
-    decoder.applyCdefLr = toggleCdef.checked;
-    if (!isPlaying) decodeAndPresent(currentFrameIdx);
+  flushLookahead();
+  if (isPlaying) {
+    scheduleLookahead(currentFrameIdx);
+  } else {
+    decodeSingleImmediate(currentFrameIdx);
+  }
+});
+
+toggle60fps?.addEventListener('change', () => {
+  if (isPlaying) {
+    frameTimes = [];
+    playAnchorMs = performance.now();
+    playAnchorFrame = currentFrameIdx;
   }
 });
 
@@ -242,11 +336,13 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
     setPlaying(false);
-    decodeAndPresent(currentFrameIdx - 1);
+    flushLookahead();
+    decodeSingleImmediate(currentFrameIdx - 1);
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     setPlaying(false);
-    decodeAndPresent(currentFrameIdx + 1);
+    flushLookahead();
+    decodeSingleImmediate(currentFrameIdx + 1);
   }
 });
 
@@ -267,6 +363,7 @@ if (fileOpen) {
     if (!file) return;
     const token = ++activeLoadToken;
     setPlaying(false);
+    flushLookahead();
     statusOverlay.textContent = `Opening ${file.name}…`;
     statusOverlay.classList.remove('hidden');
     try {

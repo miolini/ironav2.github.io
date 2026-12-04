@@ -325,3 +325,130 @@ export function parseAv2Stream(buffer) {
 }
 
 export const parseIv2Container = parseAv2Stream;
+
+/**
+ * Multi-Core Web Worker Pool backed by IronAV2's 22 KB wasm32+simd128 decoder.
+ * Compiles ironav2.wasm once and distributes frames across up to 8 CPU cores
+ * with zero-copy ImageBitmap transfers (no SharedArrayBuffer / COOP-COEP needed).
+ */
+export class IronAV2WorkerPool {
+  #workers = [];
+  #idle = [];
+  #queue = [];
+  #pending = new Map();
+  #nextJobId = 1;
+  #ready = false;
+
+  get workerCount() {
+    return this.#workers.length;
+  }
+
+  async init({ wasmUrl = './ironav2.wasm?v=6', workerUrl = './ironav2-worker.js?v=6', maxWorkers = 8 } = {}) {
+    if (this.#ready) return;
+
+    const resp = await fetch(wasmUrl, { signal: AbortSignal.timeout(15_000) });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} loading ${wasmUrl}`);
+    }
+    let wasmModule;
+    if (typeof WebAssembly.compileStreaming === 'function') {
+      try {
+        wasmModule = await WebAssembly.compileStreaming(resp.clone());
+      } catch {
+        wasmModule = await WebAssembly.compile(await resp.arrayBuffer());
+      }
+    } else {
+      wasmModule = await WebAssembly.compile(await resp.arrayBuffer());
+    }
+
+    const cores = Math.min(maxWorkers, Math.max(2, Number(navigator.hardwareConcurrency) || 4));
+    const readyPromises = [];
+
+    for (let i = 0; i < cores; i += 1) {
+      const worker = new Worker(workerUrl, { type: 'module' });
+      const { promise, resolve, reject } = Promise.withResolvers();
+      readyPromises.push(promise);
+
+      worker.onmessage = (event) => {
+        const msg = event.data;
+        if (msg.type === 'ready') {
+          this.#idle.push(worker);
+          resolve();
+          return;
+        }
+        const entry = this.#pending.get(msg.jobId);
+        this.#pending.delete(msg.jobId);
+        this.#idle.push(worker);
+        this.#pump();
+
+        if (!entry) {
+          msg.bitmap?.close?.();
+          return;
+        }
+        if (msg.type === 'error') {
+          entry.reject(new Error(msg.message));
+        } else {
+          entry.resolve(msg);
+        }
+      };
+
+      worker.onerror = (err) => {
+        reject(new Error(`Worker error: ${err.message}`));
+      };
+
+      worker.postMessage({ type: 'init', wasmModule });
+      this.#workers.push(worker);
+    }
+
+    await Promise.all(readyPromises);
+    this.#ready = true;
+  }
+
+  decodeFrame(frameIdx, frameBytes, applyCdefLr = false) {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const jobId = this.#nextJobId++;
+    this.#queue.push({ jobId, frameIdx, frameBytes, applyCdefLr, resolve, reject });
+    this.#pump();
+    return promise;
+  }
+
+  #pump() {
+    while (this.#idle.length > 0 && this.#queue.length > 0) {
+      const worker = this.#idle.shift();
+      const job = this.#queue.shift();
+      this.#pending.set(job.jobId, { resolve: job.resolve, reject: job.reject });
+
+      // Copy slice into a transferable ArrayBuffer for zero-overhead worker handoff
+      const copy = new Uint8Array(job.frameBytes.byteLength);
+      copy.set(job.frameBytes);
+      worker.postMessage(
+        {
+          type: 'decode',
+          jobId: job.jobId,
+          frameIdx: job.frameIdx,
+          buffer: copy.buffer,
+          applyCdefLr: job.applyCdefLr,
+        },
+        [copy.buffer],
+      );
+    }
+  }
+
+  clearQueue() {
+    for (const job of this.#queue) {
+      job.reject(new DOMException('Aborted', 'AbortError'));
+    }
+    this.#queue.length = 0;
+  }
+
+  close() {
+    this.clearQueue();
+    for (const worker of this.#workers) {
+      worker.terminate();
+    }
+    this.#workers.length = 0;
+    this.#idle.length = 0;
+    this.#pending.clear();
+    this.#ready = false;
+  }
+}
