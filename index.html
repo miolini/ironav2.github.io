@@ -47,10 +47,14 @@
           </div>
 
           <div class="hud-group">
-            <span class="stat-pill mono" id="stat-pill">640×360 • 60fps</span>
+            <span class="stat-pill mono" id="stat-pill">1920×1080 • 24fps</span>
             <label class="cdef-toggle" title="Toggle AV2 CDEF + PC-Wiener Loop Restoration">
               <input id="toggle-cdef" type="checkbox" checked>
               <span>CDEF</span>
+            </label>
+            <label class="icon-btn" title="Open local .iv2 or .obu AV2 file" aria-label="Open local AV2 file">
+              📂
+              <input id="file-open" type="file" accept=".iv2,.obu" hidden>
             </label>
             <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="Toggle fullscreen" title="Fullscreen (F)">
               ⛶
@@ -63,8 +67,35 @@
     <section class="gallery-section" aria-label="Video Gallery">
       <div class="gallery-grid" role="tablist" aria-label="Select video">
         <button class="card active" type="button" role="tab" aria-selected="true"
-          data-src="./streams/market.iv2" data-title="Market">
-          <img src="./posters/market.jpg" alt="Market video preview" loading="eager">
+          data-src="./streams/stones.iv2" data-title="Stones (Native 1080p)">
+          <img src="./posters/stones.jpg" alt="Stones video preview" loading="eager">
+          <div class="card-caption">
+            <span class="card-title">Stones</span>
+            <span class="card-meta mono">1920×1080 • 24fps</span>
+          </div>
+        </button>
+
+        <button class="card" type="button" role="tab" aria-selected="false"
+          data-src="./streams/dog.iv2" data-title="Dog (Native 1080p)">
+          <img src="./posters/dog.jpg" alt="Dog video preview" loading="lazy">
+          <div class="card-caption">
+            <span class="card-title">Dog</span>
+            <span class="card-meta mono">1080×1920 • 30fps</span>
+          </div>
+        </button>
+
+        <button class="card" type="button" role="tab" aria-selected="false"
+          data-src="./streams/water.iv2" data-title="Water (Native 1080p)">
+          <img src="./posters/water.jpg" alt="Water video preview" loading="lazy">
+          <div class="card-caption">
+            <span class="card-title">Water</span>
+            <span class="card-meta mono">1080×1920 • 30fps</span>
+          </div>
+        </button>
+
+        <button class="card" type="button" role="tab" aria-selected="false"
+          data-src="./streams/market.iv2" data-title="Market (60fps)">
+          <img src="./posters/market.jpg" alt="Market video preview" loading="lazy">
           <div class="card-caption">
             <span class="card-title">Market</span>
             <span class="card-meta mono">640×360 • 60fps</span>
@@ -72,34 +103,7 @@
         </button>
 
         <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/stones.iv2" data-title="Stones">
-          <img src="./posters/stones.jpg" alt="Stones video preview" loading="lazy">
-          <div class="card-caption">
-            <span class="card-title">Stones</span>
-            <span class="card-meta mono">640×360 • 60fps</span>
-          </div>
-        </button>
-
-        <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/dog.iv2" data-title="Dog">
-          <img src="./posters/dog.jpg" alt="Dog video preview" loading="lazy">
-          <div class="card-caption">
-            <span class="card-title">Dog</span>
-            <span class="card-meta mono">360×640 • 60fps</span>
-          </div>
-        </button>
-
-        <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/water.iv2" data-title="Water">
-          <img src="./posters/water.jpg" alt="Water video preview" loading="lazy">
-          <div class="card-caption">
-            <span class="card-title">Water</span>
-            <span class="card-meta mono">360×640 • 60fps</span>
-          </div>
-        </button>
-
-        <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/woman.iv2" data-title="Woman">
+          data-src="./streams/woman.iv2" data-title="Woman (60fps)">
           <img src="./posters/woman.jpg" alt="Woman video preview" loading="lazy">
           <div class="card-caption">
             <span class="card-title">Woman</span>

@@ -1,8 +1,15 @@
 /**
- * IronAV2 WebCodecs VideoDecoder (Pure LLVM 23 IR + MLIR -> WebAssembly SIMD128)
+ * IronAV2 Universal WebCodecs VideoDecoder (Pure LLVM 23 IR + MLIR -> wasm32+simd128)
  *
- * Implements the W3C WebCodecs VideoDecoder API backed by IronAV2's 20 KB
- * standalone wasm32+simd128 decoder (ironav2.wasm) with zero C/C++/Rust glue.
+ * Generic, resolution-agnostic W3C WebCodecs VideoDecoder backed by IronAV2's
+ * standalone WebAssembly SIMD128 decoder (ironav2.wasm) with dynamic WASM
+ * memory growth (supports arbitrary W x H from 64x64 up to 4K+).
+ *
+ * Supports:
+ *   - 3-plane YUV 4:2:0 AV2 OBU frames (packed [u64 ly][u64 lu][u64 lv][Y][U][V])
+ *   - Raw single-plane AV2 .obu bitstreams (OBU_TD / OBU_SEQ_HDR / OBU_FRAME)
+ *   - W3C EncodedVideoChunk, Uint8Array, ArrayBuffer, or { data, timestamp, duration }
+ *   - Native W3C VideoFrame output (with automatic ImageData fallback)
  */
 
 export class IronAV2VideoDecoder {
@@ -13,11 +20,11 @@ export class IronAV2VideoDecoder {
   #wasm = null;
   #memory = null;
   #inPtr = 0;
+  #inCap = 0;
   #rgbaPtr = 0;
+  #rgbaCap = 0;
   #wPtr = 0;
   #hPtr = 0;
-  #inCap = 512 * 1024;
-  #rgbaCap = 960 * 540 * 4;
   #applyCdefLr = 1;
   #readyPromise = null;
   #lastDecodeMs = 0;
@@ -47,8 +54,9 @@ export class IronAV2VideoDecoder {
   }
 
   static async isConfigSupported(config) {
-    const codec = String(config?.codec ?? '');
-    const supported = codec.startsWith('av02') || codec === 'ironav2';
+    const codec = String(config?.codec ?? '').toLowerCase();
+    const supported =
+      codec.startsWith('av02') || codec === 'av2' || codec === 'ironav2';
     return {
       supported,
       config: structuredClone(config),
@@ -71,6 +79,12 @@ export class IronAV2VideoDecoder {
       this.#readyPromise = this.#loadWasm(wasmUrl);
     }
     await this.#readyPromise;
+
+    const initW = Number(config.codedWidth ?? 0);
+    const initH = Number(config.codedHeight ?? 0);
+    const neededRgba = initW > 0 && initH > 0 ? initW * initH * 4 : 640 * 360 * 4;
+    this.#ensureBuffers(Math.max(512 * 1024, Math.ceil(neededRgba / 2)), neededRgba);
+
     this.#state = 'configured';
   }
 
@@ -98,17 +112,43 @@ export class IronAV2VideoDecoder {
 
       this.#wasm = instance.exports;
       this.#memory = instance.exports.memory;
-      this.#wasm.ironav2_wasm_reset_io();
-      this.#inPtr = this.#wasm.ironav2_wasm_alloc(this.#inCap);
-      this.#rgbaPtr = this.#wasm.ironav2_wasm_alloc(this.#rgbaCap);
-      this.#wPtr = this.#wasm.ironav2_wasm_alloc(4);
-      this.#hPtr = this.#wasm.ironav2_wasm_alloc(4);
     } catch (err) {
       this.#state = 'closed';
       const wrapped = new Error(`Failed to initialize IronAV2 WASM: ${err.message}`, { cause: err });
       this.#error(wrapped);
       throw wrapped;
     }
+  }
+
+  #ensureBuffers(neededIn, neededRgba) {
+    if (neededIn <= this.#inCap && neededRgba <= this.#rgbaCap && this.#wPtr !== 0) {
+      return;
+    }
+    const nextIn = Math.max(neededIn, this.#inCap, 256 * 1024);
+    const nextRgba = Math.max(neededRgba, this.#rgbaCap, 640 * 360 * 4);
+
+    this.#wasm.ironav2_wasm_reset_io();
+    this.#wPtr = this.#wasm.ironav2_wasm_alloc(4);
+    this.#hPtr = this.#wasm.ironav2_wasm_alloc(4);
+    this.#inPtr = this.#wasm.ironav2_wasm_alloc(nextIn);
+    this.#rgbaPtr = this.#wasm.ironav2_wasm_alloc(nextRgba);
+
+    if (!this.#inPtr || !this.#rgbaPtr) {
+      throw new RangeError(
+        `WASM out of memory allocating ${nextIn} B input + ${nextRgba} B RGBA output`,
+      );
+    }
+    this.#inCap = nextIn;
+    this.#rgbaCap = nextRgba;
+  }
+
+  #isYuv420TriPlane(payload) {
+    if (payload.byteLength <= 24) return false;
+    const dv = new DataView(payload.buffer, payload.byteOffset, 24);
+    const ly = Number(dv.getBigUint64(0, true));
+    const lu = Number(dv.getBigUint64(8, true));
+    const lv = Number(dv.getBigUint64(16, true));
+    return ly > 0 && lu > 0 && lv > 0 && 24 + ly + lu + lv === payload.byteLength;
   }
 
   decode(chunk) {
@@ -121,6 +161,8 @@ export class IronAV2VideoDecoder {
       let payload;
       if (chunk instanceof Uint8Array) {
         payload = chunk;
+      } else if (chunk instanceof ArrayBuffer) {
+        payload = new Uint8Array(chunk);
       } else if (typeof chunk.copyTo === 'function') {
         payload = new Uint8Array(chunk.byteLength);
         chunk.copyTo(payload);
@@ -130,37 +172,65 @@ export class IronAV2VideoDecoder {
         throw new TypeError('Unsupported EncodedVideoChunk payload');
       }
 
-      if (payload.byteLength > this.#inCap) {
-        throw new RangeError(`Frame payload (${payload.byteLength} B) exceeds WASM input buffer`);
+      const isTriPlane = this.#isYuv420TriPlane(payload);
+
+      // Ensure input buffer fits payload, then probe exact AV2 OBU resolution
+      this.#ensureBuffers(payload.byteLength, this.#rgbaCap);
+      new Uint8Array(this.#memory.buffer).set(payload, this.#inPtr);
+
+      const probePtr = isTriPlane ? this.#inPtr + 24 : this.#inPtr;
+      const probeLen = isTriPlane
+        ? Number(new DataView(payload.buffer, payload.byteOffset, 8).getBigUint64(0, true))
+        : payload.byteLength;
+
+      const probeRc = this.#wasm.ironav2_wasm_probe_obu(probePtr, probeLen, this.#wPtr, this.#hPtr);
+      if (probeRc !== 0) {
+        throw new Error('Failed to parse AV2 OBU_SEQUENCE_HEADER');
       }
 
-      const memU8 = new Uint8Array(this.#memory.buffer);
-      memU8.set(payload, this.#inPtr);
+      const probeView = new Int32Array(this.#memory.buffer);
+      const probedW = probeView[this.#wPtr >> 2];
+      const probedH = probeView[this.#hPtr >> 2];
+      const neededRgba = probedW * probedH * 4;
+
+      // Dynamically grow RGBA buffer if this video is higher resolution than previous frames
+      if (neededRgba > this.#rgbaCap) {
+        this.#ensureBuffers(payload.byteLength, neededRgba);
+        new Uint8Array(this.#memory.buffer).set(payload, this.#inPtr);
+      }
 
       const t0 = performance.now();
-      const rc = this.#wasm.ironav2_wasm_decode_yuv420_rgba(
-        this.#inPtr,
-        this.#rgbaPtr,
-        this.#wPtr,
-        this.#hPtr,
-        this.#applyCdefLr,
-      );
+      const rc = isTriPlane
+        ? this.#wasm.ironav2_wasm_decode_yuv420_rgba(
+            this.#inPtr,
+            this.#rgbaPtr,
+            this.#wPtr,
+            this.#hPtr,
+            this.#applyCdefLr,
+          )
+        : this.#wasm.ironav2_wasm_decode_obu_rgba(
+            this.#inPtr,
+            payload.byteLength,
+            this.#rgbaPtr,
+            this.#wPtr,
+            this.#hPtr,
+            this.#applyCdefLr,
+          );
       this.#lastDecodeMs = performance.now() - t0;
 
       if (rc !== 0) {
         throw new Error(`IronAV2 WASM decoder returned error code ${rc}`);
       }
 
+      // Re-read memory.buffer in case internal scratch allocation grew WASM memory
       const view32 = new Int32Array(this.#memory.buffer);
       const width = view32[this.#wPtr >> 2];
       const height = view32[this.#hPtr >> 2];
-      const rgbaLen = width * height * 4;
-      const rgbaBytes = new Uint8ClampedArray(this.#memory.buffer, this.#rgbaPtr, rgbaLen);
+      const rgbaBytes = new Uint8ClampedArray(this.#memory.buffer, this.#rgbaPtr, width * height * 4);
 
       const timestamp = Number(chunk.timestamp ?? 0);
       const duration = Number(chunk.duration ?? 0);
 
-      // Prefer native W3C WebCodecs VideoFrame when available, with ImageData fallback
       let frame;
       if (typeof globalThis.VideoFrame === 'function') {
         frame = new VideoFrame(new Uint8Array(rgbaBytes), {
@@ -212,42 +282,38 @@ export class IronAV2VideoDecoder {
 }
 
 /**
- * Parse an IronAV2 .iv2 multi-frame container:
- *   [4B "IV2\x01"][u32 width][u32 height][u32 fps][u32 frameCount]
- *   Repeated frameCount times: [u32 byteLen][AV2 3-plane YUV420 OBU payload]
+ * Parse an IronAV2 .iv2 multi-frame container or wrap a raw .obu single-frame file.
  */
-export function parseIv2Container(buffer) {
-  const view = new DataView(buffer);
-  const magic = new TextDecoder('ascii').decode(new Uint8Array(buffer, 0, 3));
-  const version = view.getUint8(3);
-  if (magic !== 'IV2' || version !== 1) {
-    throw new Error(`Invalid .iv2 container header (magic=${magic}, version=${version})`);
+export function parseAv2Stream(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.byteLength >= 20) {
+    const magic = new TextDecoder('ascii').decode(bytes.subarray(0, 3));
+    if (magic === 'IV2' && bytes[3] === 1) {
+      const view = new DataView(buffer);
+      const width = view.getUint32(4, true);
+      const height = view.getUint32(8, true);
+      const fps = view.getUint32(12, true);
+      const frameCount = view.getUint32(16, true);
+      const frames = [];
+      let offset = 20;
+      for (let i = 0; i < frameCount; i += 1) {
+        const byteLen = view.getUint32(offset, true);
+        offset += 4;
+        frames.push(new Uint8Array(buffer, offset, byteLen));
+        offset += byteLen;
+      }
+      return { width, height, fps, frameCount, totalBytes: buffer.byteLength, frames };
+    }
   }
-  const width = view.getUint32(4, true);
-  const height = view.getUint32(8, true);
-  const fps = view.getUint32(12, true);
-  const frameCount = view.getUint32(16, true);
-
-  const frames = [];
-  let offset = 20;
-  for (let i = 0; i < frameCount; i += 1) {
-    const byteLen = view.getUint32(offset, true);
-    offset += 4;
-    frames.push(new Uint8Array(buffer, offset, byteLen));
-    offset += byteLen;
-  }
-
-  return { width, height, fps, frameCount, totalBytes: buffer.byteLength, frames };
+  // Universal fallback: treat raw .obu bitstream as a 1-frame AV2 stream (resolution auto-probed)
+  return {
+    width: 0,
+    height: 0,
+    fps: 30,
+    frameCount: 1,
+    totalBytes: buffer.byteLength,
+    frames: [bytes],
+  };
 }
 
-/**
- * Inspect the 3-plane Y/U/V OBU payload sizes of a single IronAV2 frame.
- */
-export function inspectIronAv2Frame(frameBytes) {
-  const dv = new DataView(frameBytes.buffer, frameBytes.byteOffset, frameBytes.byteLength);
-  const yBytes = Number(dv.getBigUint64(0, true));
-  const uBytes = Number(dv.getBigUint64(8, true));
-  const vBytes = Number(dv.getBigUint64(16, true));
-  const firstObuType = (frameBytes[24] >> 3) & 0x0f;
-  return { yBytes, uBytes, vBytes, totalBytes: frameBytes.byteLength, firstObuType };
-}
+export const parseIv2Container = parseAv2Stream;

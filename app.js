@@ -1,6 +1,6 @@
 import {
   IronAV2VideoDecoder,
-  parseIv2Container,
+  parseAv2Stream,
 } from './ironav2-webcodec.js';
 
 const theater = document.getElementById('theater');
@@ -13,6 +13,7 @@ const statPill = document.getElementById('stat-pill');
 const btnPlay = document.getElementById('btn-play');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 const toggleCdef = document.getElementById('toggle-cdef');
+const fileOpen = document.getElementById('file-open');
 const cards = [...document.querySelectorAll('.card')];
 
 const streamCache = new Map();
@@ -34,6 +35,14 @@ function formatTime(frameIdx, fps) {
 }
 
 function renderVideoFrame(frame) {
+  if (canvas.width !== frame.codedWidth || canvas.height !== frame.codedHeight) {
+    canvas.width = frame.codedWidth;
+    canvas.height = frame.codedHeight;
+    if (container && container.width === 0) {
+      container.width = frame.codedWidth;
+      container.height = frame.codedHeight;
+    }
+  }
   if (typeof globalThis.VideoFrame === 'function' && frame instanceof VideoFrame) {
     ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
     frame.close();
@@ -120,6 +129,46 @@ function syncFullscreenIcon() {
   btnFullscreen.title = isFs ? 'Exit Fullscreen (Esc)' : 'Fullscreen (F)';
 }
 
+async function activateParsedStream(parsed, token) {
+  if (token !== activeLoadToken) return;
+  container = parsed;
+
+  if (container.width > 0 && container.height > 0) {
+    canvas.width = container.width;
+    canvas.height = container.height;
+  }
+  scrubber.max = String(Math.max(0, container.frameCount - 1));
+
+  if (!decoder) {
+    decoder = new IronAV2VideoDecoder({
+      output: renderVideoFrame,
+      error: (err) => {
+        statusOverlay.textContent = `Decoder error: ${err.message}`;
+        statusOverlay.classList.remove('hidden');
+      },
+    });
+  }
+
+  await decoder.configure({
+    codec: 'av02.0.04M.08',
+    codedWidth: container.width,
+    codedHeight: container.height,
+    wasmUrl: './ironav2.wasm',
+    applyCdefLr: toggleCdef.checked,
+  });
+
+  if (token !== activeLoadToken) return;
+
+  statusOverlay.classList.add('hidden');
+  scrubber.disabled = container.frameCount <= 1;
+  btnPlay.disabled = container.frameCount <= 1;
+
+  decodeAndPresent(0);
+  if (container.frameCount > 1) {
+    setPlaying(true);
+  }
+}
+
 async function loadStream(url, title) {
   const token = ++activeLoadToken;
   setPlaying(false);
@@ -131,48 +180,15 @@ async function loadStream(url, title) {
   try {
     let parsed = streamCache.get(url);
     if (!parsed) {
-      const resp = await fetch(url, { signal: AbortSignal.timeout(45_000) });
+      const resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status} fetching ${url}`);
       }
       const buf = await resp.arrayBuffer();
-      parsed = parseIv2Container(buf);
+      parsed = parseAv2Stream(buf);
       streamCache.set(url, parsed);
     }
-
-    if (token !== activeLoadToken) return;
-    container = parsed;
-
-    canvas.width = container.width;
-    canvas.height = container.height;
-    scrubber.max = String(container.frameCount - 1);
-
-    if (!decoder) {
-      decoder = new IronAV2VideoDecoder({
-        output: renderVideoFrame,
-        error: (err) => {
-          statusOverlay.textContent = `Decoder error: ${err.message}`;
-          statusOverlay.classList.remove('hidden');
-        },
-      });
-    }
-
-    await decoder.configure({
-      codec: 'av02.0.04M.08',
-      codedWidth: container.width,
-      codedHeight: container.height,
-      wasmUrl: './ironav2.wasm',
-      applyCdefLr: toggleCdef.checked,
-    });
-
-    if (token !== activeLoadToken) return;
-
-    statusOverlay.classList.add('hidden');
-    scrubber.disabled = false;
-    btnPlay.disabled = false;
-
-    decodeAndPresent(0);
-    setPlaying(true);
+    await activateParsedStream(parsed, token);
   } catch (err) {
     if (token !== activeLoadToken) return;
     statusOverlay.textContent = `Failed to load ${title}: ${err.message}`;
@@ -228,6 +244,25 @@ for (const card of cards) {
       other.setAttribute('aria-selected', String(isCurrent));
     }
     loadStream(card.dataset.src, card.dataset.title);
+  });
+}
+
+if (fileOpen) {
+  fileOpen.addEventListener('change', async () => {
+    const file = fileOpen.files?.[0];
+    if (!file) return;
+    const token = ++activeLoadToken;
+    setPlaying(false);
+    statusOverlay.textContent = `Opening ${file.name}…`;
+    statusOverlay.classList.remove('hidden');
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseAv2Stream(buf);
+      await activateParsedStream(parsed, token);
+    } catch (err) {
+      statusOverlay.textContent = `Failed to open ${file.name}: ${err.message}`;
+      statusOverlay.classList.remove('hidden');
+    }
   });
 }
 
