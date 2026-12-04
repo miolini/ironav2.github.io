@@ -1,7 +1,7 @@
 import {
   IronAV2VideoDecoder,
   parseAv2Stream,
-} from './ironav2-webcodec.js';
+} from './ironav2-webcodec.js?v=4';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -153,7 +153,7 @@ async function activateParsedStream(parsed, token) {
     codec: 'av02.0.04M.08',
     codedWidth: container.width,
     codedHeight: container.height,
-    wasmUrl: './ironav2.wasm',
+    wasmUrl: './ironav2.wasm?v=4',
     applyCdefLr: toggleCdef.checked,
   });
 

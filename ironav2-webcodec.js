@@ -231,23 +231,31 @@ export class IronAV2VideoDecoder {
       const timestamp = Number(chunk.timestamp ?? 0);
       const duration = Number(chunk.duration ?? 0);
 
-      let frame;
+      let frame = null;
       if (typeof globalThis.VideoFrame === 'function') {
-        frame = new VideoFrame(new Uint8Array(rgbaBytes), {
-          format: 'RGBA',
-          codedWidth: width,
-          codedHeight: height,
-          timestamp,
-          duration,
-        });
-      } else {
-        const imageData = new ImageData(new Uint8ClampedArray(rgbaBytes), width, height);
+        try {
+          const copy = new Uint8Array(width * height * 4);
+          copy.set(rgbaBytes);
+          frame = new VideoFrame(copy, {
+            format: 'RGBA',
+            codedWidth: width,
+            codedHeight: height,
+            timestamp,
+            duration,
+          });
+        } catch {
+          frame = null;
+        }
+      }
+      if (!frame) {
+        const clamped = new Uint8ClampedArray(width * height * 4);
+        clamped.set(rgbaBytes);
         frame = {
           codedWidth: width,
           codedHeight: height,
           timestamp,
           duration,
-          imageData,
+          imageData: new ImageData(clamped, width, height),
           close() {},
         };
       }
