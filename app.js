@@ -1,8 +1,8 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=9';
-import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=9';
+} from './ironav2-webcodec.js?v=10';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=10';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -17,14 +17,20 @@ const toggleCdef = document.getElementById('toggle-cdef');
 const toggle60fps = document.getElementById('toggle-60fps');
 const fileOpen = document.getElementById('file-open');
 const cards = [...document.querySelectorAll('.card')];
+const bitrateBtns = [...document.querySelectorAll('.bitrate-btn')];
 
 const streamCache = new Map();
 const pool = new IronAV2WorkerPool();
 let poolReady = false;
 let gpuRenderer = null;
 
+let activeVideo = 'street';
+let activeTitle = 'Street';
+let activeBitrate = '5000k';
+
 let container = null;
 let currentFrameIdx = 0;
+let nextInterIdx = 0;
 let isPlaying = false;
 let rafId = 0;
 let playAnchorMs = 0;
@@ -36,9 +42,13 @@ let idleTimer = 0;
 let frameTimes = [];
 let lastDecodeMs = 0;
 
-// Lookahead ring buffer of pre-decoded GPU-ready ImageBitmaps
+// Lookahead ring buffer of pre-decoded GPU-ready frames
 const readyFrames = new Map();
 const inFlight = new Set();
+
+function streamUrl(video, bitrate) {
+  return `./streams/${video}_${bitrate}.iv2`;
+}
 
 function targetFps() {
   if (!container) return 60;
@@ -49,9 +59,9 @@ function formatBitrate(totalBytes, frameCount, fps) {
   const durationSec = Math.max(0.001, frameCount / Math.max(1, fps));
   const bps = (totalBytes * 8) / durationSec;
   if (bps >= 1_000_000) {
-    return `${(bps / 1_000_000).toFixed(1)} Mbps`;
+    return `${(bps / 1_000_000).toFixed(2)} Mbit/s`;
   }
-  return `${(bps / 1_000).toFixed(0)} kbps`;
+  return `${(bps / 1_000).toFixed(1)} kbit/s`;
 }
 
 function formatTime(frameIdx, fps) {
@@ -71,36 +81,57 @@ function flushLookahead() {
   inFlight.clear();
 }
 
+function enqueueFrame(idx, epoch, applyCdef, outputMode) {
+  inFlight.add(idx);
+  const opts = {
+    isInter: Boolean(container.isInter),
+    frameType: container.frameTypes ? container.frameTypes[idx] : 0,
+  };
+  return pool
+    .decodeFrame(idx, container.frames[idx], applyCdef, outputMode, opts)
+    .then((res) => {
+      inFlight.delete(idx);
+      if (epoch !== streamEpoch) {
+        res.bitmap?.close?.();
+        return null;
+      }
+      const prev = readyFrames.get(idx);
+      prev?.bitmap?.close?.();
+      readyFrames.set(idx, res);
+      return res;
+    })
+    .catch((err) => {
+      inFlight.delete(idx);
+      if (err?.name === 'AbortError' || epoch !== streamEpoch) return null;
+      statusOverlay.textContent = `Decoder error: ${err.message}`;
+      statusOverlay.classList.remove('hidden');
+      return null;
+    });
+}
+
 function scheduleLookahead(startIdx) {
   if (!container || !poolReady) return;
-  const depth = Math.min(container.frameCount, Math.max(8, pool.workerCount * 2));
   const epoch = streamEpoch;
   const applyCdef = toggleCdef.checked;
+  const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
 
+  if (container.isInter) {
+    // Stateful I+P GOP: strictly queue sequential frames onto Worker 0
+    const maxQueued = Math.min(container.frameCount, 12);
+    while (readyFrames.size + inFlight.size < maxQueued) {
+      const idx = nextInterIdx % container.frameCount;
+      if (readyFrames.has(idx) || inFlight.has(idx)) break;
+      nextInterIdx = (idx + 1) % container.frameCount;
+      enqueueFrame(idx, epoch, applyCdef, outputMode);
+    }
+    return;
+  }
+
+  const depth = Math.min(container.frameCount, Math.max(8, pool.workerCount * 2));
   for (let offset = 0; offset < depth; offset += 1) {
     const idx = (startIdx + offset) % container.frameCount;
     if (readyFrames.has(idx) || inFlight.has(idx)) continue;
-
-    inFlight.add(idx);
-    const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
-    pool
-      .decodeFrame(idx, container.frames[idx], applyCdef, outputMode)
-      .then((res) => {
-        inFlight.delete(idx);
-        if (epoch !== streamEpoch) {
-          res.bitmap?.close?.();
-          return;
-        }
-        const prev = readyFrames.get(idx);
-        prev?.bitmap?.close?.();
-        readyFrames.set(idx, res);
-      })
-      .catch((err) => {
-        inFlight.delete(idx);
-        if (err?.name === 'AbortError' || epoch !== streamEpoch) return;
-        statusOverlay.textContent = `Decoder error: ${err.message}`;
-        statusOverlay.classList.remove('hidden');
-      });
+    enqueueFrame(idx, epoch, applyCdef, outputMode);
   }
 }
 
@@ -139,8 +170,9 @@ function presentItem(item) {
   const liveFps = spanMs > 80 ? ((frameTimes.length - 1) * 1000) / spanMs : fps;
   const bitrate = formatBitrate(container.totalBytes, container.frameCount, container.fps);
   const backend = gpuRenderer?.backend ?? 'CPU';
-  fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
-  statPill.textContent = `${container.width}×${container.height} • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
+  const workersLabel = container.isInter ? 'I+P' : `${pool.workerCount}W`;
+  fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${workersLabel} • ${lastDecodeMs.toFixed(1)} ms`;
+  statPill.textContent = `${container.width}×${container.height} • ${container.fps}fps • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
 }
 
 async function decodeSingleImmediate(idx) {
@@ -154,8 +186,34 @@ async function decodeSingleImmediate(idx) {
     return;
   }
   const epoch = streamEpoch;
+  const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
+
+  if (container.isInter) {
+    // Re-decode GOP from keyframe 0 up to clamped target frame
+    flushLookahead();
+    const seekEpoch = streamEpoch;
+    let lastRes = null;
+    for (let f = 0; f <= clamped; f += 1) {
+      const res = await pool.decodeFrame(f, container.frames[f], toggleCdef.checked, outputMode, {
+        isInter: true,
+        frameType: container.frameTypes[f],
+      });
+      if (seekEpoch !== streamEpoch) {
+        res.bitmap?.close?.();
+        return;
+      }
+      if (lastRes && lastRes !== res) lastRes.bitmap?.close?.();
+      lastRes = res;
+    }
+    nextInterIdx = (clamped + 1) % container.frameCount;
+    if (lastRes) {
+      presentItem(lastRes);
+      scheduleLookahead(nextInterIdx);
+    }
+    return;
+  }
+
   try {
-    const outputMode = gpuRenderer?.isGpu ? 'yuv420' : 'rgba';
     const res = await pool.decodeFrame(clamped, container.frames[clamped], toggleCdef.checked, outputMode);
     if (epoch !== streamEpoch) {
       res.bitmap?.close?.();
@@ -176,7 +234,6 @@ function tick(now) {
   const fps = targetFps();
   let desired;
   if (fps >= 59) {
-    // VSync-locked 60 fps pacing (avoids 16.4ms < 16.67ms half-rate drops on 60Hz displays)
     if (now - lastRenderMs < 14.5) {
       rafId = requestAnimationFrame(tick);
       return;
@@ -189,14 +246,28 @@ function tick(now) {
   }
 
   if (desired !== currentFrameIdx) {
-    const item = readyFrames.get(desired);
-    if (item) {
-      readyFrames.delete(desired);
-      lastRenderMs = now;
-      presentItem(item);
-      scheduleLookahead((desired + 1) % container.frameCount);
+    if (container.isInter) {
+      // Advance sequentially through ready Inter frames to keep GOP cadence smooth
+      const nextIdx = (currentFrameIdx + 1) % container.frameCount;
+      const item = readyFrames.get(nextIdx);
+      if (item) {
+        readyFrames.delete(nextIdx);
+        lastRenderMs = now;
+        presentItem(item);
+        scheduleLookahead(nextInterIdx);
+      } else {
+        scheduleLookahead(nextInterIdx);
+      }
     } else {
-      scheduleLookahead(desired);
+      const item = readyFrames.get(desired);
+      if (item) {
+        readyFrames.delete(desired);
+        lastRenderMs = now;
+        presentItem(item);
+        scheduleLookahead((desired + 1) % container.frameCount);
+      } else {
+        scheduleLookahead(desired);
+      }
     }
   }
   rafId = requestAnimationFrame(tick);
@@ -210,7 +281,7 @@ function setPlaying(nextPlaying) {
     playAnchorMs = performance.now();
     lastRenderMs = playAnchorMs;
     playAnchorFrame = currentFrameIdx;
-    scheduleLookahead((currentFrameIdx + 1) % container.frameCount);
+    scheduleLookahead(container?.isInter ? nextInterIdx : (currentFrameIdx + 1) % (container?.frameCount || 1));
     rafId = requestAnimationFrame(tick);
     bumpIdle();
   } else {
@@ -218,7 +289,8 @@ function setPlaying(nextPlaying) {
     theater.classList.remove('idle');
     clearTimeout(idleTimer);
     if (lastDecodeMs > 0) {
-      fpsBadge.textContent = `Paused • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
+      const backend = gpuRenderer?.backend ?? 'CPU';
+      fpsBadge.textContent = `${backend} • Paused • ${lastDecodeMs.toFixed(1)} ms`;
     }
   }
 }
@@ -252,6 +324,7 @@ async function activateParsedStream(parsed, token) {
   if (token !== activeLoadToken) return;
   flushLookahead();
   container = parsed;
+  nextInterIdx = 0;
 
   if (!gpuRenderer) {
     gpuRenderer = await createIronAV2GpuRenderer(canvas);
@@ -259,8 +332,8 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=9',
-      workerUrl: './ironav2-worker.js?v=9',
+      wasmUrl: './ironav2.wasm?v=10',
+      workerUrl: './ironav2-worker.js?v=10',
       maxWorkers: 12,
     });
     poolReady = true;
@@ -274,9 +347,8 @@ async function activateParsedStream(parsed, token) {
   }
   scrubber.max = String(Math.max(0, container.frameCount - 1));
 
-  // Pre-buffer initial parallel wave across all workers so playback starts at a locked 60 fps
-  const primeCount = Math.min(container.frameCount, Math.max(4, pool.workerCount));
-  statusOverlay.textContent = `Priming ${pool.workerCount} WASM workers…`;
+  const primeCount = Math.min(container.frameCount, container.isInter ? 4 : Math.max(4, pool.workerCount));
+  statusOverlay.textContent = `Priming ${container.isInter ? 'I+P' : `${pool.workerCount}W`} WASM decoder…`;
   scheduleLookahead(0);
   await new Promise((resolve) => {
     const check = () => {
@@ -330,6 +402,11 @@ async function loadStream(url, title) {
   }
 }
 
+function loadActiveSelection() {
+  const label = `${activeTitle} (${activeBitrate})`;
+  loadStream(streamUrl(activeVideo, activeBitrate), label);
+}
+
 // Controls & interactions
 btnPlay.addEventListener('click', () => setPlaying(!isPlaying));
 canvas.addEventListener('click', () => setPlaying(!isPlaying));
@@ -341,11 +418,11 @@ theater.addEventListener('pointermove', bumpIdle);
 
 scrubber.addEventListener('input', () => {
   setPlaying(false);
-  flushLookahead();
   decodeSingleImmediate(Number(scrubber.value));
 });
 
 toggleCdef.addEventListener('change', () => {
+  if (container?.isInter) return;
   flushLookahead();
   if (isPlaying) {
     scheduleLookahead(currentFrameIdx);
@@ -373,15 +450,25 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
     setPlaying(false);
-    flushLookahead();
     decodeSingleImmediate(currentFrameIdx - 1);
   } else if (e.key === 'ArrowRight') {
     e.preventDefault();
     setPlaying(false);
-    flushLookahead();
     decodeSingleImmediate(currentFrameIdx + 1);
   }
 });
+
+for (const btn of bitrateBtns) {
+  btn.addEventListener('click', () => {
+    const nextBr = btn.dataset.bitrate;
+    if (!nextBr || nextBr === activeBitrate) return;
+    activeBitrate = nextBr;
+    for (const other of bitrateBtns) {
+      other.classList.toggle('active', other === btn);
+    }
+    loadActiveSelection();
+  });
+}
 
 for (const card of cards) {
   card.addEventListener('click', () => {
@@ -390,7 +477,9 @@ for (const card of cards) {
       other.classList.toggle('active', isCurrent);
       other.setAttribute('aria-selected', String(isCurrent));
     }
-    loadStream(card.dataset.src, card.dataset.title);
+    activeVideo = card.dataset.video;
+    activeTitle = card.dataset.title;
+    loadActiveSelection();
   });
 }
 
@@ -414,6 +503,4 @@ if (fileOpen) {
   });
 }
 
-if (cards[0]) {
-  loadStream(cards[0].dataset.src, cards[0].dataset.title);
-}
+loadActiveSelection();

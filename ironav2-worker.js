@@ -58,6 +58,123 @@ self.onmessage = async (event) => {
 
     if (msg.type === 'decode') {
       const payload = new Uint8Array(msg.buffer);
+      const isInter = Boolean(msg.isInter);
+      const frameType = Number(msg.frameType ?? 0);
+
+      if (isInter && typeof wasm.ironav2_wasm_decode_iv2_frame_planes === 'function') {
+        if (frameType === 0) {
+          // Keyframe: probe W x H and ensure buffers are big enough for the whole GOP
+          ensureBuffers(Math.max(payload.byteLength, 512 * 1024), Math.max(outCap, 1920 * 1080 * 2));
+          new Uint8Array(memory.buffer).set(payload, inPtr);
+          const probeLen = Number(new DataView(payload.buffer, payload.byteOffset, 8).getBigUint64(0, true));
+          if (wasm.ironav2_wasm_probe_obu(inPtr + 24, probeLen, wPtr, hPtr) !== 0) {
+            throw new Error('Failed to parse AV2 OBU_SEQUENCE_HEADER');
+          }
+          const pv = new Int32Array(memory.buffer);
+          const pw = pv[wPtr >> 2];
+          const ph = pv[hPtr >> 2];
+          const neededOut = pw * ph + ((pw * ph) >> 1);
+          if (neededOut > outCap) {
+            ensureBuffers(Math.max(payload.byteLength, 512 * 1024), neededOut);
+            new Uint8Array(memory.buffer).set(payload, inPtr);
+          }
+        } else {
+          // Inter P-frame: reuse persistent reference planes (never reset_io)
+          new Uint8Array(memory.buffer).set(payload, inPtr);
+        }
+
+        const pv0 = new Int32Array(memory.buffer);
+        const curW = frameType === 0 ? pv0[wPtr >> 2] : new DataView(payload.buffer, payload.byteOffset + 24, 8).getUint32(0, true);
+        const curH = frameType === 0 ? pv0[hPtr >> 2] : new DataView(payload.buffer, payload.byteOffset + 24, 8).getUint32(4, true);
+        const yLen = curW * curH;
+        const cLen = yLen >> 2;
+        const yPtr = outPtr;
+        const uPtr = outPtr + yLen;
+        const vPtr = uPtr + cLen;
+
+        const t0 = performance.now();
+        const rc = wasm.ironav2_wasm_decode_iv2_frame_planes(
+          inPtr,
+          frameType,
+          yPtr,
+          uPtr,
+          vPtr,
+          wPtr,
+          hPtr,
+          msg.applyCdefLr ? 1 : 0,
+        );
+        const decodeMs = performance.now() - t0;
+        if (rc !== 0) {
+          throw new Error(`WASM inter decode error ${rc} (type=${frameType})`);
+        }
+
+        const v32 = new Int32Array(memory.buffer);
+        const width = v32[wPtr >> 2];
+        const height = v32[hPtr >> 2];
+        const ySz = width * height;
+        const cSz = ySz >> 2;
+        const mem = new Uint8Array(memory.buffer);
+
+        if (msg.outputMode === 'yuv420') {
+          const yCopy = new Uint8Array(ySz);
+          const uCopy = new Uint8Array(cSz);
+          const vCopy = new Uint8Array(cSz);
+          yCopy.set(mem.subarray(outPtr, outPtr + ySz));
+          uCopy.set(mem.subarray(outPtr + ySz, outPtr + ySz + cSz));
+          vCopy.set(mem.subarray(outPtr + ySz + cSz, outPtr + ySz + cSz * 2));
+          self.postMessage(
+            {
+              type: 'frame',
+              format: 'yuv420',
+              jobId: msg.jobId,
+              frameIdx: msg.frameIdx,
+              width,
+              height,
+              decodeMs,
+              yBuffer: yCopy.buffer,
+              uBuffer: uCopy.buffer,
+              vBuffer: vCopy.buffer,
+            },
+            [yCopy.buffer, uCopy.buffer, vCopy.buffer],
+          );
+          return;
+        }
+
+        // Canvas2D fallback: BT.601 YUV420 -> RGBA
+        const rgba = new Uint8ClampedArray(ySz * 4);
+        const yOff = outPtr;
+        const uOff = outPtr + ySz;
+        const vOff = uOff + cSz;
+        const cw = width >> 1;
+        for (let y = 0; y < height; y += 1) {
+          const cRow = (y >> 1) * cw;
+          const yRow = y * width;
+          for (let x = 0; x < width; x += 1) {
+            const c = mem[yOff + yRow + x] - 16;
+            const d = mem[uOff + cRow + (x >> 1)] - 128;
+            const e = mem[vOff + cRow + (x >> 1)] - 128;
+            const o = (yRow + x) * 4;
+            rgba[o] = (298 * c + 409 * e + 128) >> 8;
+            rgba[o + 1] = (298 * c - 100 * d - 208 * e + 128) >> 8;
+            rgba[o + 2] = (298 * c + 516 * d + 128) >> 8;
+            rgba[o + 3] = 255;
+          }
+        }
+        if (typeof createImageBitmap === 'function' && typeof ImageData === 'function') {
+          const bitmap = await createImageBitmap(new ImageData(rgba, width, height));
+          self.postMessage(
+            { type: 'frame', format: 'bitmap', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, bitmap },
+            [bitmap],
+          );
+        } else {
+          self.postMessage(
+            { type: 'frame', format: 'rgba', jobId: msg.jobId, frameIdx: msg.frameIdx, width, height, decodeMs, rgbaBuffer: rgba.buffer },
+            [rgba.buffer],
+          );
+        }
+        return;
+      }
+
       const triPlane = isYuv420TriPlane(payload);
       const useGpuYuv = msg.outputMode === 'yuv420' && triPlane && typeof wasm.ironav2_wasm_decode_yuv420_planes === 'function';
 

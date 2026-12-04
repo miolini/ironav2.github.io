@@ -272,6 +272,41 @@
     margin: 0;
   }
 
+  .bitrate-group {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .bitrate-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding-inline: 0.45rem;
+    padding-block: 0.22rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+
+  .bitrate-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .bitrate-btn.active {
+    background: var(--accent);
+    color: #06131f;
+  }
+
   /* Minimal Visual Gallery Grid */
   .gallery-grid {
     display: grid;

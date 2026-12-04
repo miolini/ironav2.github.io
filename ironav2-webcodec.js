@@ -296,31 +296,52 @@ export function parseAv2Stream(buffer) {
   const bytes = new Uint8Array(buffer);
   if (bytes.byteLength >= 20) {
     const magic = new TextDecoder('ascii').decode(bytes.subarray(0, 3));
-    if (magic === 'IV2' && bytes[3] === 1) {
+    const ver = bytes[3];
+    if (magic === 'IV2' && (ver === 1 || ver === 2)) {
       const view = new DataView(buffer);
       const width = view.getUint32(4, true);
       const height = view.getUint32(8, true);
       const fps = view.getUint32(12, true);
       const frameCount = view.getUint32(16, true);
       const frames = [];
+      const frameTypes = [];
       let offset = 20;
       for (let i = 0; i < frameCount; i += 1) {
         const byteLen = view.getUint32(offset, true);
         offset += 4;
-        frames.push(new Uint8Array(buffer, offset, byteLen));
+        if (ver === 2) {
+          frameTypes.push(bytes[offset]);
+          frames.push(new Uint8Array(buffer, offset + 1, byteLen - 1));
+        } else {
+          frameTypes.push(0);
+          frames.push(new Uint8Array(buffer, offset, byteLen));
+        }
         offset += byteLen;
       }
-      return { width, height, fps, frameCount, totalBytes: buffer.byteLength, frames };
+      return {
+        version: ver,
+        isInter: ver === 2,
+        width,
+        height,
+        fps,
+        frameCount,
+        totalBytes: buffer.byteLength,
+        frames,
+        frameTypes,
+      };
     }
   }
   // Universal fallback: treat raw .obu bitstream as a 1-frame AV2 stream (resolution auto-probed)
   return {
+    version: 0,
+    isInter: false,
     width: 0,
     height: 0,
     fps: 30,
     frameCount: 1,
     totalBytes: buffer.byteLength,
     frames: [bytes],
+    frameTypes: [0],
   };
 }
 
@@ -335,6 +356,7 @@ export class IronAV2WorkerPool {
   #workers = [];
   #idle = [];
   #queue = [];
+  #pinnedQueue = [];
   #pending = new Map();
   #nextJobId = 1;
   #ready = false;
@@ -404,34 +426,56 @@ export class IronAV2WorkerPool {
     this.#ready = true;
   }
 
-  decodeFrame(frameIdx, frameBytes, applyCdefLr = false, outputMode = 'yuv420') {
+  decodeFrame(frameIdx, frameBytes, applyCdefLr = false, outputMode = 'yuv420', options = {}) {
     const { promise, resolve, reject } = Promise.withResolvers();
     const jobId = this.#nextJobId++;
-    this.#queue.push({ jobId, frameIdx, frameBytes, applyCdefLr, outputMode, resolve, reject });
+    const isInter = Boolean(options.isInter);
+    const frameType = Number(options.frameType ?? 0);
+    const job = { jobId, frameIdx, frameBytes, applyCdefLr, outputMode, isInter, frameType, resolve, reject };
+    if (isInter) {
+      this.#pinnedQueue.push(job);
+    } else {
+      this.#queue.push(job);
+    }
     this.#pump();
     return promise;
   }
 
+  #dispatch(worker, job) {
+    this.#pending.set(job.jobId, { resolve: job.resolve, reject: job.reject });
+    const copy = new Uint8Array(job.frameBytes.byteLength);
+    copy.set(job.frameBytes);
+    worker.postMessage(
+      {
+        type: 'decode',
+        jobId: job.jobId,
+        frameIdx: job.frameIdx,
+        buffer: copy.buffer,
+        applyCdefLr: job.applyCdefLr,
+        outputMode: job.outputMode,
+        isInter: job.isInter,
+        frameType: job.frameType,
+      },
+      [copy.buffer],
+    );
+  }
+
   #pump() {
+    // Dispatch stateful Inter (I+P) frames strictly in-order on worker 0
+    if (this.#pinnedQueue.length > 0 && this.#workers.length > 0) {
+      const w0 = this.#workers[0];
+      const idx0 = this.#idle.indexOf(w0);
+      if (idx0 !== -1) {
+        this.#idle.splice(idx0, 1);
+        const job = this.#pinnedQueue.shift();
+        this.#dispatch(w0, job);
+      }
+    }
+    // Dispatch independent Intra frames across all remaining idle workers
     while (this.#idle.length > 0 && this.#queue.length > 0) {
       const worker = this.#idle.shift();
       const job = this.#queue.shift();
-      this.#pending.set(job.jobId, { resolve: job.resolve, reject: job.reject });
-
-      // Copy slice into a transferable ArrayBuffer for zero-overhead worker handoff
-      const copy = new Uint8Array(job.frameBytes.byteLength);
-      copy.set(job.frameBytes);
-      worker.postMessage(
-        {
-          type: 'decode',
-          jobId: job.jobId,
-          frameIdx: job.frameIdx,
-          buffer: copy.buffer,
-          applyCdefLr: job.applyCdefLr,
-          outputMode: job.outputMode,
-        },
-        [copy.buffer],
-      );
+      this.#dispatch(worker, job);
     }
   }
 
@@ -439,7 +483,11 @@ export class IronAV2WorkerPool {
     for (const job of this.#queue) {
       job.reject(new DOMException('Aborted', 'AbortError'));
     }
+    for (const job of this.#pinnedQueue) {
+      job.reject(new DOMException('Aborted', 'AbortError'));
+    }
     this.#queue.length = 0;
+    this.#pinnedQueue.length = 0;
   }
 
   close() {

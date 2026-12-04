@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2 — WebCodecs AV2 Video Gallery</title>
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>IronAV2</h1>
-      <span class="pill mono">AV2 • WebCodecs • 20 KB WASM</span>
+      <span class="pill mono">AV2 • WebCodecs • 25 KB WASM</span>
     </div>
     <a class="repo-link" href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">
       GitHub ↗
@@ -33,7 +33,7 @@
           class="scrubber"
           type="range"
           min="0"
-          max="239"
+          max="179"
           value="0"
           step="1"
           aria-label="Seek video frame"
@@ -45,17 +45,23 @@
             <button id="btn-play" class="icon-btn" type="button" aria-label="Play or pause" disabled>
               ▶
             </button>
-            <span class="time mono" id="time-display">00:00.0 / 00:04.0</span>
+            <span class="time mono" id="time-display">00:00.0 / 00:03.0</span>
           </div>
 
           <div class="hud-group">
-            <span class="stat-pill mono" id="stat-pill">1920×1080 • 43,845,234 B • 194.9 Mbps</span>
+            <div class="bitrate-group" role="group" aria-label="Select bitrate">
+              <button class="bitrate-btn" type="button" data-bitrate="5k" title="5 kbit/s">5k</button>
+              <button class="bitrate-btn" type="button" data-bitrate="50k" title="50 kbit/s">50k</button>
+              <button class="bitrate-btn" type="button" data-bitrate="500k" title="500 kbit/s">500k</button>
+              <button class="bitrate-btn active" type="button" data-bitrate="5000k" title="5000 kbit/s">5M</button>
+            </div>
+            <span class="stat-pill mono" id="stat-pill">Loading…</span>
             <label class="cdef-toggle" title="Toggle AV2 CDEF + PC-Wiener Loop Restoration">
               <input id="toggle-cdef" type="checkbox">
               <span>CDEF</span>
             </label>
-            <label class="cdef-toggle" title="Target 60 fps playback across multi-core WASM workers">
-              <input id="toggle-60fps" type="checkbox" checked>
+            <label class="cdef-toggle" title="Target 60 fps playback">
+              <input id="toggle-60fps" type="checkbox">
               <span>60fps</span>
             </label>
             <label class="icon-btn" title="Open local .iv2 or .obu AV2 file" aria-label="Open local AV2 file">
@@ -73,62 +79,62 @@
     <section class="gallery-section" aria-label="Video Gallery">
       <div class="gallery-grid" role="tablist" aria-label="Select video">
         <button class="card active" type="button" role="tab" aria-selected="true"
-          data-src="./streams/street.iv2" data-title="Street (Native 1080p60)">
+          data-video="street" data-title="Street">
           <img src="./posters/street.jpg" alt="Street video preview" loading="eager">
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Street</span>
-              <span class="card-meta mono">1920×1080 • 60fps</span>
+              <span class="card-meta mono">16:9 • 60fps</span>
             </div>
-            <div class="card-sub mono">43,845,234 B • 194.9 Mbps</div>
+            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
           </div>
         </button>
 
         <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/dogs.iv2" data-title="Dogs (Native 1080p50)">
+          data-video="dogs" data-title="Dogs">
           <img src="./posters/dogs.jpg" alt="Dogs video preview" loading="lazy">
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Dogs</span>
-              <span class="card-meta mono">1920×1080 • 50fps</span>
+              <span class="card-meta mono">16:9 • 50fps</span>
             </div>
-            <div class="card-sub mono">46,501,739 B • 232.5 Mbps</div>
+            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
           </div>
         </button>
 
         <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/horse.iv2" data-title="Horse (1080p60)">
+          data-video="horse" data-title="Horse">
           <img src="./posters/horse.jpg" alt="Horse video preview" loading="lazy">
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Horse</span>
-              <span class="card-meta mono">1920×1080 • 60fps</span>
+              <span class="card-meta mono">16:9 • 60fps</span>
             </div>
-            <div class="card-sub mono">50,503,920 B • 224.5 Mbps</div>
+            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
           </div>
         </button>
 
         <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/stones.iv2" data-title="Stones (Native 1080p24)">
+          data-video="stones" data-title="Stones">
           <img src="./posters/stones.jpg" alt="Stones video preview" loading="lazy">
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Stones</span>
-              <span class="card-meta mono">1920×1080 • 24fps</span>
+              <span class="card-meta mono">16:9 • 24fps</span>
             </div>
-            <div class="card-sub mono">29,407,129 B • 94.1 Mbps</div>
+            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
           </div>
         </button>
 
         <button class="card" type="button" role="tab" aria-selected="false"
-          data-src="./streams/water.iv2" data-title="Water (Native 1080p30)">
+          data-video="water" data-title="Water">
           <img src="./posters/water.jpg" alt="Water video preview" loading="lazy">
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Water</span>
-              <span class="card-meta mono">1080×1920 • 30fps</span>
+              <span class="card-meta mono">9:16 • 30fps</span>
             </div>
-            <div class="card-sub mono">23,756,143 B • 76.0 Mbps</div>
+            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
           </div>
         </button>
       </div>
@@ -142,6 +148,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • BSD 2-Clause)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=9"></script></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>
