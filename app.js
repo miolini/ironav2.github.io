@@ -7,6 +7,7 @@ const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
 const ctx = canvas.getContext('2d');
 const statusOverlay = document.getElementById('status-overlay');
+const fpsBadge = document.getElementById('fps-badge');
 const scrubber = document.getElementById('scrubber');
 const timeDisplay = document.getElementById('time-display');
 const statPill = document.getElementById('stat-pill');
@@ -26,6 +27,7 @@ let playAnchorMs = 0;
 let playAnchorFrame = 0;
 let activeLoadToken = 0;
 let idleTimer = 0;
+let frameTimes = [];
 
 function formatTime(frameIdx, fps) {
   const sec = frameIdx / Math.max(1, fps);
@@ -74,7 +76,15 @@ function decodeAndPresent(idx) {
   scrubber.value = String(clamped);
   timeDisplay.textContent = `${formatTime(clamped, container.fps)} / ${formatTime(container.frameCount, container.fps)}`;
   const ms = decoder.lastDecodeMs;
-  statPill.textContent = `${container.width}×${container.height} • ${container.fps}fps • ${ms.toFixed(1)} ms`;
+  const now = performance.now();
+  frameTimes.push(now);
+  while (frameTimes.length > 1 && now - frameTimes[0] > 1000) {
+    frameTimes.shift();
+  }
+  const spanMs = frameTimes.length > 1 ? now - frameTimes[0] : 0;
+  const liveFps = spanMs > 50 ? ((frameTimes.length - 1) * 1000) / spanMs : 1000 / Math.max(0.1, ms);
+  fpsBadge.textContent = `${liveFps.toFixed(1)} fps • ${ms.toFixed(1)} ms`;
+  statPill.textContent = `${container.width}×${container.height} • target ${container.fps}fps`;
 }
 
 function tick(now) {
@@ -93,6 +103,7 @@ function setPlaying(nextPlaying) {
   isPlaying = nextPlaying;
   btnPlay.textContent = isPlaying ? '❚❚' : '▶';
   if (isPlaying) {
+    frameTimes = [];
     playAnchorMs = performance.now();
     playAnchorFrame = currentFrameIdx;
     rafId = requestAnimationFrame(tick);
@@ -101,6 +112,9 @@ function setPlaying(nextPlaying) {
     cancelAnimationFrame(rafId);
     theater.classList.remove('idle');
     clearTimeout(idleTimer);
+    if (decoder && decoder.lastDecodeMs > 0) {
+      fpsBadge.textContent = `Paused • ${decoder.lastDecodeMs.toFixed(1)} ms`;
+    }
   }
 }
 

@@ -154,6 +154,23 @@
     display: none;
   }
 
+  .fps-badge {
+    position: absolute;
+    inset-block-start: 0.85rem;
+    inset-inline-end: 0.85rem;
+    background: rgba(7, 9, 14, 0.74);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+    padding-inline: 0.65rem;
+    padding-block: 0.28rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    pointer-events: none;
+  }
+
   /* Minimal Floating HUD */
   .hud {
     position: absolute;
