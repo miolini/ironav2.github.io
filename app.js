@@ -1,7 +1,7 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=6';
+} from './ironav2-webcodec.js?v=8';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -28,6 +28,7 @@ let isPlaying = false;
 let rafId = 0;
 let playAnchorMs = 0;
 let playAnchorFrame = 0;
+let lastRenderMs = 0;
 let activeLoadToken = 0;
 let streamEpoch = 0;
 let idleTimer = 0;
@@ -167,29 +168,29 @@ async function decodeSingleImmediate(idx) {
 function tick(now) {
   if (!isPlaying || !container) return;
   const fps = targetFps();
-  const elapsedSec = (now - playAnchorMs) / 1000;
-  const desired =
-    (playAnchorFrame + Math.floor(elapsedSec * fps)) % container.frameCount;
+  let desired;
+  if (fps >= 59) {
+    // VSync-locked 60 fps pacing (avoids 16.4ms < 16.67ms half-rate drops on 60Hz displays)
+    if (now - lastRenderMs < 14.5) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+    desired = (currentFrameIdx + 1) % container.frameCount;
+  } else {
+    const elapsedSec = (now - playAnchorMs) / 1000;
+    desired =
+      (playAnchorFrame + Math.floor(elapsedSec * fps)) % container.frameCount;
+  }
 
   if (desired !== currentFrameIdx) {
     const item = readyFrames.get(desired);
     if (item) {
       readyFrames.delete(desired);
+      lastRenderMs = now;
       presentItem(item);
       scheduleLookahead((desired + 1) % container.frameCount);
     } else {
-      // If desired frame is still decoding, grab the next ready frame in-order to avoid stalling
-      const next = (currentFrameIdx + 1) % container.frameCount;
-      const fallback = readyFrames.get(next);
-      if (fallback) {
-        readyFrames.delete(next);
-        presentItem(fallback);
-        playAnchorMs = now;
-        playAnchorFrame = next;
-        scheduleLookahead((next + 1) % container.frameCount);
-      } else {
-        scheduleLookahead(desired);
-      }
+      scheduleLookahead(desired);
     }
   }
   rafId = requestAnimationFrame(tick);
@@ -201,6 +202,7 @@ function setPlaying(nextPlaying) {
   if (isPlaying) {
     frameTimes = [];
     playAnchorMs = performance.now();
+    lastRenderMs = playAnchorMs;
     playAnchorFrame = currentFrameIdx;
     scheduleLookahead((currentFrameIdx + 1) % container.frameCount);
     rafId = requestAnimationFrame(tick);
@@ -247,9 +249,9 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=6',
-      workerUrl: './ironav2-worker.js?v=6',
-      maxWorkers: 8,
+      wasmUrl: './ironav2.wasm?v=8',
+      workerUrl: './ironav2-worker.js?v=8',
+      maxWorkers: 12,
     });
     poolReady = true;
   }
@@ -261,12 +263,27 @@ async function activateParsedStream(parsed, token) {
     canvas.height = container.height;
   }
   scrubber.max = String(Math.max(0, container.frameCount - 1));
+
+  // Pre-buffer initial parallel wave across all workers so playback starts at a locked 60 fps
+  const primeCount = Math.min(container.frameCount, Math.max(4, pool.workerCount));
+  statusOverlay.textContent = `Priming ${pool.workerCount} WASM workers…`;
+  scheduleLookahead(0);
+  await new Promise((resolve) => {
+    const check = () => {
+      if (token !== activeLoadToken || readyFrames.size >= primeCount) {
+        resolve();
+      } else {
+        setTimeout(check, 8);
+      }
+    };
+    check();
+  });
+  if (token !== activeLoadToken) return;
+
   statusOverlay.classList.add('hidden');
   scrubber.disabled = container.frameCount <= 1;
   btnPlay.disabled = container.frameCount <= 1;
 
-  // Prime lookahead buffer with first batch of frames across all workers
-  scheduleLookahead(0);
   await decodeSingleImmediate(0);
   if (token !== activeLoadToken) return;
 
