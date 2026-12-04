@@ -24,4 +24,4 @@ python3 -m http.server 8088
 
 ## License
 
-BSD 2-Clause License. See [`LICENSE`](LICENSE).
+BSD 4-Clause License (Attribution Required). Any use or distribution must credit the author: *"This product includes IronAV2 software developed by Artem Andreenko (miolini)."* See [`LICENSE`](LICENSE).
