@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2 — WebCodecs AV2 Video Gallery</title>
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -49,7 +49,7 @@
           </div>
 
           <div class="hud-group">
-            <span class="stat-pill mono" id="stat-pill">1920×1080 • 60fps</span>
+            <span class="stat-pill mono" id="stat-pill">1920×1080 • 43,845,234 B • 194.9 Mbps</span>
             <label class="cdef-toggle" title="Toggle AV2 CDEF + PC-Wiener Loop Restoration">
               <input id="toggle-cdef" type="checkbox">
               <span>CDEF</span>
@@ -76,8 +76,11 @@
           data-src="./streams/street.iv2" data-title="Street (Native 1080p60)">
           <img src="./posters/street.jpg" alt="Street video preview" loading="eager">
           <div class="card-caption">
-            <span class="card-title">Street</span>
-            <span class="card-meta mono">1920×1080 • 60fps</span>
+            <div class="card-head">
+              <span class="card-title">Street</span>
+              <span class="card-meta mono">1920×1080 • 60fps</span>
+            </div>
+            <div class="card-sub mono">43,845,234 B • 194.9 Mbps</div>
           </div>
         </button>
 
@@ -85,8 +88,11 @@
           data-src="./streams/dogs.iv2" data-title="Dogs (Native 1080p50)">
           <img src="./posters/dogs.jpg" alt="Dogs video preview" loading="lazy">
           <div class="card-caption">
-            <span class="card-title">Dogs</span>
-            <span class="card-meta mono">1920×1080 • 50fps</span>
+            <div class="card-head">
+              <span class="card-title">Dogs</span>
+              <span class="card-meta mono">1920×1080 • 50fps</span>
+            </div>
+            <div class="card-sub mono">46,501,739 B • 232.5 Mbps</div>
           </div>
         </button>
 
@@ -94,8 +100,11 @@
           data-src="./streams/stones.iv2" data-title="Stones (Native 1080p24)">
           <img src="./posters/stones.jpg" alt="Stones video preview" loading="lazy">
           <div class="card-caption">
-            <span class="card-title">Stones</span>
-            <span class="card-meta mono">1920×1080 • 24fps</span>
+            <div class="card-head">
+              <span class="card-title">Stones</span>
+              <span class="card-meta mono">1920×1080 • 24fps</span>
+            </div>
+            <div class="card-sub mono">29,407,129 B • 94.1 Mbps</div>
           </div>
         </button>
 
@@ -103,8 +112,11 @@
           data-src="./streams/water.iv2" data-title="Water (Native 1080p30)">
           <img src="./posters/water.jpg" alt="Water video preview" loading="lazy">
           <div class="card-caption">
-            <span class="card-title">Water</span>
-            <span class="card-meta mono">1080×1920 • 30fps</span>
+            <div class="card-head">
+              <span class="card-title">Water</span>
+              <span class="card-meta mono">1080×1920 • 30fps</span>
+            </div>
+            <div class="card-sub mono">23,756,143 B • 76.0 Mbps</div>
           </div>
         </button>
       </div>
@@ -118,6 +130,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • BSD 2-Clause)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

@@ -43,6 +43,15 @@ function targetFps() {
   return toggle60fps?.checked ? 60 : container.fps;
 }
 
+function formatBitrate(totalBytes, frameCount, fps) {
+  const durationSec = Math.max(0.001, frameCount / Math.max(1, fps));
+  const bps = (totalBytes * 8) / durationSec;
+  if (bps >= 1_000_000) {
+    return `${(bps / 1_000_000).toFixed(1)} Mbps`;
+  }
+  return `${(bps / 1_000).toFixed(0)} kbps`;
+}
+
 function formatTime(frameIdx, fps) {
   const sec = frameIdx / Math.max(1, fps);
   const mins = Math.floor(sec / 60);
@@ -123,8 +132,9 @@ function presentItem(item) {
   }
   const spanMs = frameTimes.length > 1 ? now - frameTimes[0] : 0;
   const liveFps = spanMs > 80 ? ((frameTimes.length - 1) * 1000) / spanMs : fps;
+  const bitrate = formatBitrate(container.totalBytes, container.frameCount, container.fps);
   fpsBadge.textContent = `${liveFps.toFixed(1)} fps • ${pool.workerCount}W • ${lastDecodeMs.toFixed(1)} ms`;
-  statPill.textContent = `${container.width}×${container.height} • target ${fps}fps`;
+  statPill.textContent = `${container.width}×${container.height} • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
 }
 
 async function decodeSingleImmediate(idx) {

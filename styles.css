@@ -319,6 +319,11 @@
 
   .card-caption {
     padding: 0.55rem 0.7rem;
+    display: grid;
+    gap: 0.2rem;
+  }
+
+  .card-head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -334,6 +339,12 @@
   .card-meta {
     font-size: 0.68rem;
     color: var(--muted);
+  }
+
+  .card-sub {
+    font-size: 0.66rem;
+    color: color-mix(in srgb, var(--accent) 80%, var(--muted));
+    font-variant-numeric: tabular-nums;
   }
 }
 
