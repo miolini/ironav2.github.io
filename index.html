@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2: The Fastest AV2 Codec</title>
-  <link rel="stylesheet" href="./styles.css?v=14">
+  <link rel="stylesheet" href="./styles.css?v=15">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>IronAV2</h1>
-      <span class="pill mono">The Fastest AV2 Codec • AVM v15 • 227 KB SIMD128 WASM • 3.05 GPix/s</span>
+      <span class="pill mono">The Fastest AV2 Codec • AVM v15 • 232 KB SIMD128 WASM • 3.39 GPix/s</span>
     </div>
     <a class="repo-link" href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">
       GitHub ↗
@@ -153,7 +153,7 @@
               <tr>
                 <th>Stream</th>
                 <th>avmdec 1T</th>
-                <th>dav2d 1T</th>
+                <th>dav2d 4T</th>
                 <th>IronAV2 1T</th>
                 <th>IronAV2 MT</th>
                 <th>vs avmdec</th>
@@ -163,34 +163,34 @@
               <tr>
                 <td>street 1080p 500k</td>
                 <td>62.1 fps</td>
-                <td>618.8 fps</td>
-                <td>325.2 fps</td>
-                <td class="hi">1,470.3 fps</td>
-                <td class="hi">23.7x</td>
+                <td>1,554.2 fps</td>
+                <td>382.3 fps</td>
+                <td class="hi">1,635.6 fps</td>
+                <td class="hi">26.3x</td>
               </tr>
               <tr>
                 <td>street 1080p 5M</td>
                 <td>51.2 fps</td>
-                <td>339.2 fps</td>
-                <td>187.6 fps</td>
-                <td class="hi">787.7 fps</td>
-                <td class="hi">15.4x</td>
+                <td>840.7 fps</td>
+                <td>209.1 fps</td>
+                <td class="hi">857.7 fps</td>
+                <td class="hi">16.8x</td>
               </tr>
               <tr>
                 <td>dogs 1080p 500k</td>
                 <td>58.0 fps</td>
-                <td>605.3 fps</td>
-                <td>308.0 fps</td>
-                <td class="hi">1,315.9 fps</td>
-                <td class="hi">22.7x</td>
+                <td>1,463.1 fps</td>
+                <td>353.5 fps</td>
+                <td class="hi">1,593.2 fps</td>
+                <td class="hi">27.5x</td>
               </tr>
               <tr>
                 <td>horse 4K 5M (1-GOP)</td>
                 <td>16.0 fps</td>
-                <td>129.7 fps</td>
-                <td>69.4 fps</td>
-                <td class="hi">187.0 fps</td>
-                <td class="hi">11.7x</td>
+                <td>330.1 fps</td>
+                <td>73.0 fps</td>
+                <td class="hi">193.1 fps</td>
+                <td class="hi">12.1x</td>
               </tr>
             </tbody>
           </table>
@@ -240,9 +240,16 @@
               <tr>
                 <td class="hi">IronAV2 ironav2enc</td>
                 <td class="hi">1T</td>
-                <td class="hi">39.06 fps</td>
-                <td class="hi">81.00 MPix/s</td>
-                <td class="hi">1,300x</td>
+                <td class="hi">61.4 fps</td>
+                <td class="hi">127.3 MPix/s</td>
+                <td class="hi">2,047x</td>
+              </tr>
+              <tr>
+                <td class="hi">IronAV2 ironav2enc</td>
+                <td class="hi">8T</td>
+                <td class="hi">197.9 fps</td>
+                <td class="hi">410.3 MPix/s</td>
+                <td class="hi">6,597x</td>
               </tr>
             </tbody>
           </table>
@@ -258,6 +265,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • GStreamer 1.0 Plugin • BSD 4-Clause Attribution)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </body>
 </html>
