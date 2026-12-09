@@ -1,8 +1,8 @@
 import {
   IronAV2WorkerPool,
   parseAv2Stream,
-} from './ironav2-webcodec.js?v=33';
-import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=33';
+} from './ironav2-webcodec.js?v=34';
+import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=34';
 
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
@@ -47,7 +47,7 @@ const readyFrames = new Map();
 const inFlight = new Set();
 
 function streamUrl(video, bitrate) {
-  return `./streams/${video}_${bitrate}.mp4?v=33`;
+  return `./streams/${video}_${bitrate}.mp4?v=34`;
 }
 
 function targetFps() {
@@ -341,8 +341,8 @@ async function activateParsedStream(parsed, token) {
 
   if (!poolReady) {
     await pool.init({
-      wasmUrl: './ironav2.wasm?v=33',
-      workerUrl: './ironav2-worker.js?v=33',
+      wasmUrl: './ironav2.wasm?v=34',
+      workerUrl: './ironav2-worker.js?v=34',
       maxWorkers: Math.min(8, navigator.hardwareConcurrency || 4),
     });
     poolReady = true;
