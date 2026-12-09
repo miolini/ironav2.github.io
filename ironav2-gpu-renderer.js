@@ -38,7 +38,36 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VSOut {
 
 @fragment
 fn fs_main(in: VSOut) -> @location(0) vec4f {
-  let y = textureSample(texY, samp, in.uv).r;
+  let dim = vec2f(textureDimensions(texY));
+  let invDim = 1.0 / dim;
+  // 5-tap Catmull-Rom bicubic luma sampling (crisp upscaling for 50k/500k streams)
+  let samplePos = in.uv * dim;
+  let tc1 = floor(samplePos - 0.5) + 0.5;
+  let f = samplePos - tc1;
+  let f2 = f * f;
+  let f3 = f2 * f;
+  let w0 = f2 - 0.5 * (f3 + f);
+  let w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+  let w3 = 0.5 * (f3 - f2);
+  let w2 = 1.0 - w0 - w1 - w3;
+  let w12 = w1 + w2;
+  let off12 = w2 / max(w12, vec2f(1e-5));
+  let tc0 = (tc1 - 1.0) * invDim;
+  let tc3 = (tc1 + 2.0) * invDim;
+  let tc12 = (tc1 + off12) * invDim;
+  var ySum = 0.0;
+  var wSum = 0.0;
+  let wt0 = w12.x * w0.y;
+  let wt1 = w0.x * w12.y;
+  let wt2 = w12.x * w12.y;
+  let wt3 = w3.x * w12.y;
+  let wt4 = w12.x * w3.y;
+  ySum += textureSample(texY, samp, vec2f(tc12.x, tc0.y)).r * wt0; wSum += wt0;
+  ySum += textureSample(texY, samp, vec2f(tc0.x, tc12.y)).r * wt1; wSum += wt1;
+  ySum += textureSample(texY, samp, vec2f(tc12.x, tc12.y)).r * wt2; wSum += wt2;
+  ySum += textureSample(texY, samp, vec2f(tc3.x, tc12.y)).r * wt3; wSum += wt3;
+  ySum += textureSample(texY, samp, vec2f(tc12.x, tc3.y)).r * wt4; wSum += wt4;
+  let y = clamp(ySum / max(wSum, 1e-5), 0.0, 1.0);
   let u = textureSample(texU, samp, in.uv).r - 0.5019608;
   let v = textureSample(texV, samp, in.uv).r - 0.5019608;
   let c = (y - 0.0627451) * 1.1643836;
@@ -99,8 +128,9 @@ class WebGPURenderer {
     this.#texV?.destroy();
     this.#w = w;
     this.#h = h;
-    this.#canvas.width = w;
-    this.#canvas.height = h;
+    const outScale = w < 1280 ? Math.ceil(1280 / w) : 1;
+    this.#canvas.width = Math.min(1920, w * outScale);
+    this.#canvas.height = Math.min(1080, h * outScale);
     this.#context.configure({
       device: this.#device,
       format: this.#format,
@@ -220,12 +250,41 @@ class WebGLRenderer {
 
     const fsSrc = isWebGL2
       ? `#version 300 es
-         precision mediump float;
+         precision highp float;
          in vec2 vUv;
          uniform sampler2D uY, uU, uV;
          out vec4 outColor;
+         float sampleCatmullRom(sampler2D tex, vec2 uv) {
+           vec2 dim = vec2(textureSize(tex, 0));
+           vec2 invDim = 1.0 / dim;
+           vec2 sp = uv * dim;
+           vec2 tc1 = floor(sp - 0.5) + 0.5;
+           vec2 f = sp - tc1;
+           vec2 f2 = f * f;
+           vec2 f3 = f2 * f;
+           vec2 w0 = f2 - 0.5 * (f3 + f);
+           vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+           vec2 w3 = 0.5 * (f3 - f2);
+           vec2 w2 = 1.0 - w0 - w1 - w3;
+           vec2 w12 = w1 + w2;
+           vec2 off12 = w2 / max(w12, vec2(1e-5));
+           vec2 tc0 = (tc1 - 1.0) * invDim;
+           vec2 tc3 = (tc1 + 2.0) * invDim;
+           vec2 tc12 = (tc1 + off12) * invDim;
+           float wt0 = w12.x * w0.y;
+           float wt1 = w0.x * w12.y;
+           float wt2 = w12.x * w12.y;
+           float wt3 = w3.x * w12.y;
+           float wt4 = w12.x * w3.y;
+           float s = texture(tex, vec2(tc12.x, tc0.y)).r * wt0
+                   + texture(tex, vec2(tc0.x, tc12.y)).r * wt1
+                   + texture(tex, vec2(tc12.x, tc12.y)).r * wt2
+                   + texture(tex, vec2(tc3.x, tc12.y)).r * wt3
+                   + texture(tex, vec2(tc12.x, tc3.y)).r * wt4;
+           return clamp(s / max(wt0 + wt1 + wt2 + wt3 + wt4, 1e-5), 0.0, 1.0);
+         }
          void main() {
-           float y = texture(uY, vUv).r;
+           float y = sampleCatmullRom(uY, vUv);
            float u = texture(uU, vUv).r - 0.5019608;
            float v = texture(uV, vUv).r - 0.5019608;
            float c = (y - 0.0627451) * 1.1643836;
@@ -324,9 +383,12 @@ class WebGLRenderer {
     if (realloc) {
       this.#w = width;
       this.#h = height;
-      this.#canvas.width = width;
-      this.#canvas.height = height;
-      gl.viewport(0, 0, width, height);
+      const outScale = width < 1280 ? Math.ceil(1280 / width) : 1;
+      const outW = Math.min(1920, width * outScale);
+      const outH = Math.min(1080, height * outScale);
+      this.#canvas.width = outW;
+      this.#canvas.height = outH;
+      gl.viewport(0, 0, outW, outH);
     }
     const cw = width >> 1;
     const ch = height >> 1;
