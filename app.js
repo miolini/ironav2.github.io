@@ -7,7 +7,6 @@ import { createIronAV2GpuRenderer } from './ironav2-gpu-renderer.js?v=34';
 const theater = document.getElementById('theater');
 const canvas = document.getElementById('video-canvas');
 const statusOverlay = document.getElementById('status-overlay');
-const fpsBadge = document.getElementById('fps-badge');
 const scrubber = document.getElementById('scrubber');
 const timeDisplay = document.getElementById('time-display');
 const statPill = document.getElementById('stat-pill');
@@ -175,7 +174,9 @@ function presentItem(item) {
   const bitrate = formatBitrate(container.totalBytes, container.frameCount, container.fps);
   const backend = gpuRenderer?.backend ?? 'CPU';
   const workersLabel = container.isAv2Mp4 ? 'AVM v15' : (container.isInter ? 'I+P' : `${pool.workerCount}W`);
-  fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${workersLabel} • ${lastDecodeMs.toFixed(1)} ms`;
+  if (typeof fpsBadge !== 'undefined' && fpsBadge) {
+    fpsBadge.textContent = `${backend} • ${liveFps.toFixed(1)} fps • ${workersLabel} • ${lastDecodeMs.toFixed(1)} ms`;
+  }
   statPill.textContent = `${container.width}×${container.height} • ${container.fps}fps • ${container.totalBytes.toLocaleString()} B • ${bitrate}`;
 }
 
@@ -299,7 +300,9 @@ function setPlaying(nextPlaying) {
     clearTimeout(idleTimer);
     if (lastDecodeMs > 0) {
       const backend = gpuRenderer?.backend ?? 'CPU';
-      fpsBadge.textContent = `${backend} • Paused • ${lastDecodeMs.toFixed(1)} ms`;
+      if (typeof fpsBadge !== 'undefined' && fpsBadge) {
+        fpsBadge.textContent = `${backend} • Paused • ${lastDecodeMs.toFixed(1)} ms`;
+      }
     }
   }
 }
