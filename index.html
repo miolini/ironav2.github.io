@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>IronAV2: The Fastest AV2 Codec</title>
-  <link rel="stylesheet" href="./styles.css?v=16">
+  <link rel="stylesheet" href="./styles.css?v=26">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>IronAV2</h1>
-      <span class="pill mono">Pure LLVM 23 IR &amp; MLIR AV2 Codec • AVM v15 • 234 KB SIMD128 WASM • 3.08 GPix/s</span>
+      <span class="pill mono">Pure LLVM 23 IR &amp; MLIR AV2 Codec • 372 KB SIMD128 WASM • 323 fps 1440p Decode</span>
     </div>
     <a class="repo-link" href="https://github.com/miolini/ironav2" target="_blank" rel="noopener noreferrer">
       GitHub ↗
@@ -50,7 +50,6 @@
 
           <div class="hud-group">
             <div class="bitrate-group" role="group" aria-label="Select bitrate">
-              <button class="bitrate-btn" type="button" data-bitrate="5k" title="5 kbit/s">5k</button>
               <button class="bitrate-btn" type="button" data-bitrate="50k" title="50 kbit/s">50k</button>
               <button class="bitrate-btn" type="button" data-bitrate="500k" title="500 kbit/s">500k</button>
               <button class="bitrate-btn active" type="button" data-bitrate="5000k" title="5000 kbit/s">5M</button>
@@ -86,7 +85,7 @@
               <span class="card-title">Street</span>
               <span class="card-meta mono">1920×1080 • 60fps</span>
             </div>
-            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
           </div>
         </button>
 
@@ -98,7 +97,7 @@
               <span class="card-title">Dogs</span>
               <span class="card-meta mono">1920×1080 • 50fps</span>
             </div>
-            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
           </div>
         </button>
 
@@ -110,7 +109,7 @@
               <span class="card-title">Horse</span>
               <span class="card-meta mono">3840×2160 • 60fps</span>
             </div>
-            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
           </div>
         </button>
 
@@ -122,7 +121,7 @@
               <span class="card-title">Stones</span>
               <span class="card-meta mono">1920×1080 • 24fps</span>
             </div>
-            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
           </div>
         </button>
 
@@ -132,9 +131,21 @@
           <div class="card-caption">
             <div class="card-head">
               <span class="card-title">Water</span>
-              <span class="card-meta mono">1080×1920 • 30fps</span>
+              <span class="card-meta mono">2560×1440 • 30fps</span>
             </div>
-            <div class="card-sub mono">5k • 50k • 500k • 5M</div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
+          </div>
+        </button>
+
+        <button class="card" type="button" role="tab" aria-selected="false"
+          data-video="night_city" data-title="Night City">
+          <img src="./posters/night_city.jpg" alt="Night City video preview" loading="lazy">
+          <div class="card-caption">
+            <div class="card-head">
+              <span class="card-title">Night City</span>
+              <span class="card-meta mono">3840×2160 • 60fps</span>
+            </div>
+            <div class="card-sub mono">50k • 500k • 5M</div>
           </div>
         </button>
       </div>
@@ -142,121 +153,88 @@
 
     <section class="bench-section" aria-label="IronAV2 Performance Benchmarks">
       <div class="bench-header">
-        <h2>Real-World AV2 Benchmarks</h2>
-        <span class="pill mono">Apple M2 Pro (ARM64) • 100% Pure LLVM 23 IR + MLIR • Bit-Exact (diffs=0)</span>
+        <h2>Real-World 1440p AV2 Benchmarks</h2>
+        <span class="pill mono">Apple M2 Pro (12-Core + Metal GPU) • 100% Pure LLVM 23 IR + MLIR • SHA-256 Bit-Exact</span>
+      </div>
+      <div style="margin-bottom: 18px;">
+        <img src="./benchmark_banner.svg?v=26" alt="IronAV2 1440p Codec Performance Comparison against dav1d, dav2d, and SVT-AV1" style="width:100%;height:auto;border-radius:12px;display:block;">
       </div>
       <div class="bench-grid">
         <div class="bench-card">
-          <h3>AV2 Decode (Real AVM v15.0.0 Streams)</h3>
+          <h3>1440p Decode &amp; Encode Speed (2560×1440, 60f @ 5 Mbps)</h3>
           <table class="bench-table mono">
             <thead>
               <tr>
-                <th>Stream</th>
-                <th>avmdec 1T</th>
-                <th>IronAV2 4T</th>
-                <th>dav2d 4T</th>
-                <th>IronAV2 8T</th>
-                <th>dav2d 8T</th>
+                <th>Workload</th>
+                <th>Reference Codec</th>
+                <th>IronAV2 (IR + MLIR)</th>
+                <th>Result</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>street 1080p 500k</td>
-                <td>62.1 fps</td>
-                <td class="hi">1,100.2 fps</td>
-                <td>1,388.9 fps</td>
-                <td class="hi">1,486.3 fps</td>
-                <td>1,948.3 fps</td>
+                <td>Pure GPU Decode</td>
+                <td>dav1d 8T: 314.5 fps</td>
+                <td class="hi">323.2 fps peak (317.0 med)</td>
+                <td class="hi">Beats dav1d &amp; dav2d</td>
               </tr>
               <tr>
-                <td>street 1080p 5M</td>
-                <td>51.2 fps</td>
-                <td class="hi">650.5 fps</td>
-                <td>800.4 fps</td>
-                <td class="hi">799.6 fps</td>
-                <td>939.8 fps</td>
+                <td>GStreamer GPU Decode</td>
+                <td>60 fps target</td>
+                <td class="hi">144.3 fps E2E (~200 net)</td>
+                <td class="hi">+84.3 fps</td>
               </tr>
               <tr>
-                <td>dogs 1080p 500k</td>
-                <td>58.0 fps</td>
-                <td class="hi">924.4 fps</td>
-                <td>1,284.9 fps</td>
-                <td class="hi">1,401.5 fps</td>
-                <td>1,792.0 fps</td>
+                <td>Pure GPU Encode</td>
+                <td>SVT-AV1 p5: 13.3 fps</td>
+                <td class="hi">16.7 fps (3.59s)</td>
+                <td class="hi">Beats SVT-AV1 p3–p5</td>
               </tr>
               <tr>
-                <td>horse 4K 5M (1-GOP)</td>
-                <td>16.0 fps</td>
-                <td class="hi">161.3 fps</td>
-                <td>298.9 fps</td>
-                <td class="hi">174.1 fps</td>
-                <td>403.2 fps</td>
+                <td>GStreamer Encode 8T</td>
+                <td>SVT-AV1 p4: 9.4 fps</td>
+                <td class="hi">10.1 fps (5.96s)</td>
+                <td class="hi">Beats SVT-AV1 p4</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <div class="bench-card">
-          <h3>AV2 Encode (1920×1080, qp=40)</h3>
+          <h3>1440p Quality @ ≤ 5,000 kbps (IronAV2 vs. SVT-AV1 p8)</h3>
           <table class="bench-table mono">
             <thead>
               <tr>
-                <th>Encoder</th>
-                <th>Threads</th>
-                <th>Speed</th>
-                <th>Throughput</th>
-                <th>vs avmenc</th>
+                <th>Metric</th>
+                <th>SVT-AV1 v4.3.0 p8</th>
+                <th>IronAV2 (4,999.8 kbps)</th>
+                <th>Delta</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>AOMedia avmenc (cpu=8)</td>
-                <td>1T</td>
-                <td>0.03 fps</td>
-                <td>0.06 MPix/s</td>
-                <td>1.0x</td>
+                <td>VMAF (all 60 frames)</td>
+                <td>60.04</td>
+                <td class="hi">61.87</td>
+                <td class="hi">+1.83</td>
               </tr>
               <tr>
-                <td>AOMedia avmenc (cpu=8)</td>
-                <td>4T</td>
-                <td>0.06 fps</td>
-                <td>0.12 MPix/s</td>
-                <td>2.0x</td>
+                <td>VMAF (even frames)</td>
+                <td>64.55</td>
+                <td class="hi">64.69</td>
+                <td class="hi">+0.14</td>
               </tr>
               <tr>
-                <td>libaom aomenc (AV1)</td>
-                <td>1T</td>
-                <td>3.44 fps</td>
-                <td>7.13 MPix/s</td>
-                <td>115x</td>
+                <td>SSIM (all frames)</td>
+                <td>0.9047</td>
+                <td class="hi">0.9059</td>
+                <td class="hi">+0.0012</td>
               </tr>
               <tr>
-                <td>SVT-AV1 v4.2 (AV1)</td>
-                <td>1T</td>
-                <td>27.53 fps</td>
-                <td>57.09 MPix/s</td>
-                <td>918x</td>
-              </tr>
-              <tr>
-                <td class="hi">IronAV2 ironav2enc</td>
-                <td class="hi">1T</td>
-                <td class="hi">54.8 fps</td>
-                <td class="hi">113.5 MPix/s</td>
-                <td class="hi">1,827x (1T)</td>
-              </tr>
-              <tr>
-                <td class="hi">IronAV2 ironav2enc</td>
-                <td class="hi">4T</td>
-                <td class="hi">134.3 fps</td>
-                <td class="hi">278.4 MPix/s</td>
-                <td class="hi">2,238x (4T)</td>
-              </tr>
-              <tr>
-                <td class="hi">IronAV2 ironav2enc</td>
-                <td class="hi">8T</td>
-                <td class="hi">190.6 fps</td>
-                <td class="hi">395.3 MPix/s</td>
-                <td class="hi">3,177x</td>
+                <td>PSNR (average)</td>
+                <td>30.23 dB</td>
+                <td class="hi">30.26 dB</td>
+                <td class="hi">+0.03 dB</td>
               </tr>
             </tbody>
           </table>
@@ -272,6 +250,6 @@
     <span>(100% Pure LLVM 23 IR &amp; MLIR • GStreamer 1.0 Plugin • BSD 4-Clause Attribution)</span>
   </footer>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=26"></script>
 </body>
 </html>
